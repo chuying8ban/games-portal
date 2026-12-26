@@ -6,12 +6,6 @@
 <section class="hero" id="heroSec">
   <h1>打开就玩的小游戏</h1>
   <p class="hero-sub">免费 · 免登录 · 无需安装，点开就能玩</p>
-  {% if hot %}
-  <div class="hero-actions">
-    <a class="btn big" href="/play/{{ hot.slug }}">▶ 玩最热门《{{ hot.title }}》</a>
-    <button class="btn big ghost" type="button" id="randomBtn">🎲 随机来一款</button>
-  </div>
-  {% endif %}
 </section>
 {% endif %}
 
@@ -76,15 +70,6 @@ async function likeWish(btn, id) {
     btn.querySelector('b').textContent = d.likes !== undefined ? d.likes : (parseInt(btn.querySelector('b').textContent,10) + 1);
   }
 }
-(function(){
-  var btn = document.getElementById('randomBtn');
-  if (!btn) return;
-  var slugs = {{ rest|map(attribute='slug')|list|tojson }};
-  btn.addEventListener('click', function(){
-    if (!slugs.length) return;
-    location.href = '/play/' + slugs[Math.floor(Math.random() * slugs.length)];
-  });
-})();
 /* 最近玩过：纯前端 localStorage，无记录时整块不显示 */
 (function(){
   var sec = document.getElementById('recentSec');
