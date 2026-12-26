@@ -9,7 +9,7 @@
 </div>
 <div class="frame-wrap{% if portrait %} portrait{% endif %}" id="frameWrap">
   <div class="frame-loading" id="frameLoading">
-    {% if g.cover %}<img src="/media/{{ g.cover }}?v=3" alt="">{% endif %}
+    {% if g.cover %}<img src="/media/{{ g.cover }}?v=4" alt="">{% endif %}
     <div class="frame-loading-txt">《{{ g.title }}》加载中…</div>
   </div>
   <iframe class="game-frame" id="gameFrame" src="{{ g.url }}" allow="fullscreen; autoplay" allowfullscreen title="{{ g.title }}"></iframe>
@@ -29,7 +29,7 @@
   /* 最近玩过：记在本机 localStorage，首页展示（去重、最多 6 款） */
   try{
     var rec = {slug: {{ g.slug|tojson }}, title: {{ g.title|tojson }},
-               cover: {% if g.cover %}{{ ('/media/' ~ g.cover ~ '?v=3')|tojson }}{% else %}''{% endif %},
+               cover: {% if g.cover %}{{ ('/media/' ~ g.cover ~ '?v=4')|tojson }}{% else %}''{% endif %},
                ts: Date.now()};
     var list = JSON.parse(localStorage.getItem('gp-recent') || '[]');
     if (!Array.isArray(list)) list = [];

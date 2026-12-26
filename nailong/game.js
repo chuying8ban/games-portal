@@ -46,7 +46,7 @@
   const IMG = {};
   const PROTO = [];
   LIST.forEach((f, i) => {
-    const im = new Image(); im.src = 'sprites/' + f.k + '.png?v=3'; IMG[i] = im;
+    const im = new Image(); im.src = 'sprites/' + f.k + '.webp?v=3'; IMG[i] = im;
     PROTO[i] = {sets: null, off: {x: 0, y: 0}};
   });
 
@@ -262,7 +262,7 @@
     LIST.forEach((f, i) => {
       const d = document.createElement('div');
       d.className = 'dx' + (unlocked.has(i) ? '' : ' lock');
-      d.innerHTML = '<img src="sprites/' + f.k + '.png?v=3"><span>' + (unlocked.has(i) ? f.n : '???') + '</span>';
+      d.innerHTML = '<img src="sprites/' + f.k + '.webp?v=3"><span>' + (unlocked.has(i) ? f.n : '???') + '</span>';
       dexGrid.appendChild(d);
     });
     dexCount.textContent = unlocked.size + '/' + N;
