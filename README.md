@@ -3,7 +3,7 @@
 一个自建的小游戏社区站：邮箱注册登录、游戏封面、评分评论、用户投稿 + 审核后台、心愿墙、游戏进度云存档，
 外加自研物理合成游戏《合成大奶娃》。
 
-线上：https://games.ccbase.top/ （Cloudflare Tunnel → 源站 nginx 127.0.0.1:8443 → FastAPI 127.0.0.1:8047）
+线上：https://games.ccbase.top/ （灰云直连：A 记录 → 源站 nginx 443 → FastAPI 127.0.0.1:8047）
 
 ## 技术栈
 
@@ -53,7 +53,7 @@ raw/                    # 早期 Gemini 导出的原始 HTML（素材留档）
 - 应用层：CSRF Origin/Referer 校验、PBKDF2-SHA256 密码哈希（12 万轮）、参数化 SQL、Cookie `HttpOnly+Secure+SameSite=Lax`
 - 投稿游戏用 `Content-Security-Policy: sandbox` 隔离（不透明源，读不到 cookie / localStorage）
 - 管理员敏感操作审计（`admin_log` 表）；管理员会话与普通会话同寿命（30 天）
-- 源站不公网暴露（Cloudflare Tunnel，nginx 只监听 127.0.0.1:8443）；ufw 只放行 22/80/443/8090 + tailscale0
+- 公网直连（灰云 A 记录）；ufw 只放行 22/80/443/8090 + tailscale0；Cloudflare Tunnel 服务保留但已停用
 - SSH：仅密钥、`PermitRootLogin prohibit-password`、MaxAuthTries 3；fail2ban sshd jail
 - 备份：每日 04:30 SQLite 在线备份（本机 14 份）+ 04:40 Tailscale 同步到 Mac
 
