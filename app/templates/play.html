@@ -1,0 +1,9 @@
+{% extends "base.html" %}
+{% block title %}玩 {{ g.title }} · CC 游戏厅{% endblock %}
+{% block content %}
+<div class="playbar">
+  <a href="/g/{{ g.slug }}">← {{ g.title }}</a>
+  <span id="saveStatus" class="t"></span><span class="t">{{ g.tagline }}</span>
+</div>
+<iframe class="game-frame" src="{{ g.url }}" allow="fullscreen; autoplay" allowfullscreen></iframe>
+{% endblock %}

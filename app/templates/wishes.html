@@ -1,0 +1,61 @@
+{% extends "base.html" %}
+{% block title %}许愿墙 · CC 游戏厅{% endblock %}
+{% block content %}
+<h1>许愿墙</h1>
+<p class="sub">想玩什么？写下来。不用登录，点「想要」让管理员看到哪个呼声最高。</p>
+
+<div class="panel" style="margin-top:14px">
+  <form method="post" action="/wish" style="display:flex;gap:8px;flex-wrap:wrap">
+    <input name="title" maxlength="60" required placeholder="想玩什么游戏？" style="flex:1;min-width:180px;height:46px;border-radius:12px;border:1px solid var(--line2);background:#0e1015;color:var(--text);padding:0 13px;font-size:16px;outline:none">
+    <input name="nickname" maxlength="16" placeholder="昵称（可不填）" style="width:130px;height:46px;border-radius:12px;border:1px solid var(--line2);background:#0e1015;color:var(--text);padding:0 13px;font-size:15px;outline:none">
+    <button class="btn" type="submit" style="height:46px">许愿</button>
+  </form>
+  <p class="hint" style="margin-top:10px">想写更详细的玩法？去 <a href="/submit?tab=wish">许愿页</a> 慢慢填。</p>
+</div>
+
+<h2 class="sec">大家的愿望 <em>{{ wishes|length }} 条</em></h2>
+{% if wishes %}
+<div class="panel" style="padding-top:6px;padding-bottom:6px">
+  {% for w in wishes %}
+  <div class="wish">
+    <div class="w-body">
+      <div class="w-t">{{ w.title }}</div>
+      {% if w.note %}<div class="w-n">{{ w.note }}</div>{% endif %}
+      <div class="w-m">{{ w.nickname }} · {{ w.created_at|dt }}
+        {% if user and (user.is_admin or user.id == w.user_id) %}
+        <form method="post" action="/wish/{{ w.id }}/delete" style="display:inline" onsubmit="return confirm('删除这条许愿？')"><button type="submit" style="background:none;border:none;color:#8a91a3;font-size:12px;cursor:pointer;margin-left:6px">删除</button></form>
+        {% endif %}
+      </div>
+    </div>
+    <button class="like-btn{% if w.id in (request.session.get('liked_wishes') or []) %} liked{% endif %}" onclick="likeWish(this, {{ w.id }})"><b>{{ w.likes }}</b>想要</button>
+  </div>
+  {% endfor %}
+</div>
+{% else %}
+<p class="empty">还没有人许愿，来许第一个吧。</p>
+{% endif %}
+
+{% if done %}
+<h2 class="sec">已实现的愿望 <em>{{ done|length }}</em></h2>
+<div class="panel" style="padding-top:6px;padding-bottom:6px">
+  {% for w in done %}
+  <div class="wish">
+    <div class="w-body"><div class="w-t">✅ {{ w.title }}</div>{% if w.note %}<div class="w-n">{{ w.note }}</div>{% endif %}<div class="w-m">{{ w.nickname }} · {{ w.created_at|dt }}</div></div>
+  </div>
+  {% endfor %}
+</div>
+{% endif %}
+{% endblock %}
+
+{% block scripts %}
+<script>
+async function likeWish(btn, id) {
+  const r = await fetch('/api/wish/' + id + '/like', {method:'POST'});
+  const d = await r.json();
+  if (d.ok) {
+    btn.classList.add('liked');
+    btn.querySelector('b').textContent = d.likes !== undefined ? d.likes : (parseInt(btn.querySelector('b').textContent,10) + 1);
+  }
+}
+</script>
+{% endblock %}

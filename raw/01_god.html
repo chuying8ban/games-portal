@@ -1,0 +1,3209 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+  <title>创世微光 · 万人绘本上帝模拟器</title>
+  <script src="https://cdn.tailwindcss.com/3.4.17"></script>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap" rel="stylesheet" />
+  <style>
+    * { box-sizing: border-box; user-select: none; -webkit-user-select: none; }
+    html, body {
+      margin: 0; padding: 0; width: 100%; height: 100%; overflow: hidden;
+      font-family: 'Inter', -apple-system, BlinkMacSystemFont, 'PingFang SC', 'Hiragino Sans GB', 'Microsoft YaHei', sans-serif;
+      background: #1b6b93;
+      color: #3c2a1e;
+    }
+    #worldCanvas {
+      display: block;
+      width: 100%;
+      height: 100%;
+      cursor: grab;
+      touch-action: none;
+    }
+    #worldCanvas.tool-active { cursor: crosshair; }
+    #worldCanvas.dragging { cursor: grabbing; }
+
+    .toon-panel {
+      background: rgba(255, 250, 240, 0.93);
+      backdrop-filter: blur(10px);
+      -webkit-backdrop-filter: blur(10px);
+      border: 2.5px solid #5c3d28;
+      box-shadow: 0 6px 0 rgba(68, 42, 24, 0.26), 0 12px 26px rgba(20, 32, 46, 0.24);
+    }
+    .toon-card {
+      background: #fffdf8;
+      border: 2px solid #d6bfa3;
+      box-shadow: 0 2px 0 rgba(139, 101, 68, 0.14);
+    }
+    .toon-btn {
+      border: 2px solid #5c3d28;
+      box-shadow: 0 3px 0 #5c3d28;
+      transition: transform 0.1s ease, box-shadow 0.1s ease, background 0.15s ease;
+    }
+    .toon-btn:hover { transform: translateY(-1px); box-shadow: 0 4px 0 #5c3d28; }
+    .toon-btn:active { transform: translateY(2px); box-shadow: 0 1px 0 #5c3d28; }
+
+    .tool-btn {
+      border: 2px solid transparent;
+      transition: all 0.14s cubic-bezier(0.2, 0.8, 0.2, 1);
+    }
+    .tool-btn:hover { transform: translateY(-3px); background: #fef3c7; border-color: #d97706; }
+    .tool-btn.active {
+      background: linear-gradient(180deg, #fde68a 0%, #f59e0b 100%);
+      border-color: #5c3d28;
+      box-shadow: 0 3px 0 #5c3d28;
+      transform: translateY(-3px);
+      color: #451a03;
+    }
+    .custom-scroll::-webkit-scrollbar { width: 6px; height: 6px; }
+    .custom-scroll::-webkit-scrollbar-track { background: rgba(180, 148, 114, 0.14); border-radius: 9999px; }
+    .custom-scroll::-webkit-scrollbar-thumb { background: rgba(138, 98, 64, 0.45); border-radius: 9999px; }
+    .custom-scroll::-webkit-scrollbar-thumb:hover { background: rgba(138, 98, 64, 0.72); }
+
+    .pulse-dot { animation: pulseDot 2s infinite; }
+    @keyframes pulseDot {
+      0%, 100% { opacity: 1; transform: scale(1); }
+      50% { opacity: 0.45; transform: scale(0.8); }
+    }
+    .toast-enter { animation: toastIn 0.25s cubic-bezier(0.2, 0.9, 0.3, 1.2) forwards; }
+    @keyframes toastIn {
+      from { opacity: 0; transform: translate(-50%, -14px) scale(0.95); }
+      to { opacity: 1; transform: translate(-50%, 0) scale(1); }
+    }
+  </style>
+</head>
+<body class="relative w-full h-full overflow-hidden">
+
+  <!-- 主世界画布 -->
+  <canvas id="worldCanvas"></canvas>
+
+  <!-- 顶部绘本卡通状态栏 -->
+  <header class="fixed top-3 left-3 right-3 z-20 flex flex-wrap items-center justify-between gap-2 pointer-events-none">
+    <!-- 左侧：历法、季节、天气、万人级统计 -->
+    <div class="toon-panel rounded-2xl px-3.5 py-2 flex items-center gap-3 pointer-events-auto">
+      <div class="flex items-center gap-2">
+        <span class="w-3 h-3 rounded-full bg-amber-400 border-2 border-[#5c3d28] pulse-dot"></span>
+        <span class="font-extrabold text-sm tracking-wide text-[#4a2e19] hidden sm:inline">创世微光</span>
+      </div>
+      <div class="h-5 w-0.5 bg-[#d6bfa3] hidden sm:block"></div>
+      <div class="flex items-center gap-2 text-xs sm:text-sm font-bold text-[#3c2a1e]">
+        <span id="hudSeasonIcon" class="text-base" title="当前季节">🌸</span>
+        <span id="hudDate" class="tabular-nums">第 1 年 · 春</span>
+        <span id="hudTimeIcon" class="text-base" title="昼夜">☀️</span>
+        <span id="hudWeather" class="text-xs px-2 py-0.5 rounded-full bg-sky-100 border border-sky-300 text-sky-900 font-semibold">☀️ 晴朗</span>
+      </div>
+      <div class="h-5 w-0.5 bg-[#d6bfa3] hidden md:block"></div>
+      <div class="hidden md:flex items-center gap-3 text-xs font-semibold text-[#5c3d28]">
+        <span title="人类总人口（上限 15,000）">👥 <strong id="hudPop" class="text-[#2c1a0e] tabular-nums">0</strong></span>
+        <span title="活跃王国与城邦">🏰 <strong id="hudTribes" class="text-[#2c1a0e] tabular-nums">0</strong></span>
+        <span title="建筑总数">🏡 <strong id="hudBuildings" class="text-[#2c1a0e] tabular-nums">0</strong></span>
+        <span title="野生动物">🦌 <strong id="hudAnimals" class="text-[#2c1a0e] tabular-nums">0</strong></span>
+      </div>
+    </div>
+
+    <!-- 右侧：流速、缩放、面板、重塑世界 -->
+    <div class="toon-panel rounded-2xl px-2.5 py-1.5 flex items-center gap-1.5 pointer-events-auto">
+      <div class="flex items-center bg-[#f3e5cf] rounded-xl p-0.5 border-2 border-[#c8ae8d]">
+        <button id="btnPause" class="px-2 py-1 rounded-lg text-xs font-bold text-[#5c3d28] hover:bg-amber-200/70 transition" title="暂停 / 继续 (空格)">⏸</button>
+        <button id="btnSpeed1" class="px-2 py-1 rounded-lg text-xs font-extrabold bg-amber-400 text-[#451a03] shadow-sm transition" title="正常速度">1×</button>
+        <button id="btnSpeed2" class="px-2 py-1 rounded-lg text-xs font-bold text-[#5c3d28] hover:bg-amber-200/70 transition" title="两倍速">2×</button>
+        <button id="btnSpeed5" class="px-2 py-1 rounded-lg text-xs font-bold text-[#5c3d28] hover:bg-amber-200/70 transition" title="五倍速">5×</button>
+      </div>
+      <div class="hidden sm:flex items-center gap-1 bg-[#f3e5cf] rounded-xl p-0.5 border-2 border-[#c8ae8d]">
+        <button id="btnZoomOut" class="w-6 h-6 rounded-lg text-xs font-extrabold text-[#5c3d28] hover:bg-amber-200/70 transition" title="缩小至宏观俯瞰">−</button>
+        <button id="btnCenterMap" class="w-6 h-6 rounded-lg text-xs hover:bg-amber-200/70 transition" title="俯瞰全大陆">🧭</button>
+        <button id="btnZoomIn" class="w-6 h-6 rounded-lg text-xs font-extrabold text-[#5c3d28] hover:bg-amber-200/70 transition" title="放大观察细节">+</button>
+      </div>
+      <button id="btnToggleChronicle" class="px-2.5 py-1.5 rounded-xl text-xs font-bold bg-[#fff8eb] hover:bg-amber-100 text-[#4a2e19] border-2 border-[#b89a78] transition" title="切换世界编年史">📜 <span class="hidden lg:inline">编年史</span></button>
+      <button id="btnToggleInspector" class="px-2.5 py-1.5 rounded-xl text-xs font-bold bg-[#fff8eb] hover:bg-amber-100 text-[#4a2e19] border-2 border-[#b89a78] transition" title="切换洞察与小地图">🗺️ <span class="hidden lg:inline">沙盘</span></button>
+      <button id="btnSound" class="px-2 py-1.5 rounded-xl text-xs font-bold bg-[#fff8eb] hover:bg-amber-100 text-[#4a2e19] border-2 border-[#b89a78] transition" title="音效开关">🔊</button>
+      <button id="btnNewWorld" class="toon-btn px-3 py-1.5 rounded-xl text-xs font-extrabold bg-emerald-400 hover:bg-emerald-300 text-[#123524]" title="重塑超大新世界">🌍 <span class="hidden sm:inline">重塑世界</span></button>
+    </div>
+  </header>
+
+  <!-- 顶部中央神谕提示 Toast -->
+  <div id="toastBox" class="fixed top-16 left-1/2 -translate-x-1/2 z-30 pointer-events-none hidden">
+    <div id="toastText" class="toon-panel rounded-full px-5 py-1.5 text-xs sm:text-sm font-bold text-[#4a2e19] bg-amber-100"></div>
+  </div>
+
+  <!-- 左侧：世界编年史 & 奇闻异事 -->
+  <aside id="chroniclePanel" class="fixed left-3 top-[68px] bottom-[92px] w-72 max-w-[82vw] z-20 toon-panel rounded-2xl flex flex-col overflow-hidden transition-all duration-200">
+    <div class="px-3.5 py-2.5 border-b-2 border-[#e4d2ba] bg-[#f8ecd9] flex items-center justify-between">
+      <div class="flex items-center gap-1.5">
+        <span class="text-base">📜</span>
+        <h2 class="text-xs font-extrabold tracking-wide text-[#4a2e19]">世界编年史</h2>
+      </div>
+      <div class="flex items-center gap-1">
+        <button id="filterAll" class="text-[11px] px-2 py-0.5 rounded-full bg-amber-400 text-[#451a03] font-bold border border-[#5c3d28]">全部</button>
+        <button id="filterLife" class="text-[11px] px-2 py-0.5 rounded-full text-[#6e5038] hover:bg-amber-200/60 font-semibold">人生</button>
+        <button id="filterWorld" class="text-[11px] px-2 py-0.5 rounded-full text-[#6e5038] hover:bg-amber-200/60 font-semibold">文明</button>
+      </div>
+    </div>
+    <div id="chronicleList" class="flex-1 overflow-y-auto custom-scroll p-2.5 space-y-2 text-xs"></div>
+    <div class="px-3 py-2 border-t-2 border-[#e4d2ba] text-[11px] text-[#7a5b42] font-medium flex items-center justify-between bg-[#f8ecd9]/80">
+      <span>点击事件可瞬间传送镜头</span>
+      <button id="btnClearLog" class="text-[#8a4f24] hover:text-rose-600 font-bold transition">清空</button>
+    </div>
+  </aside>
+
+  <!-- 右侧：实时小地图沙盘 + 微光洞察面板 -->
+  <aside id="inspectorPanel" class="fixed right-3 top-[68px] bottom-[92px] w-80 max-w-[86vw] z-20 toon-panel rounded-2xl flex flex-col overflow-hidden transition-all duration-200">
+    <!-- 顶部固定实时世界小地图（点击/拖拽快速传送） -->
+    <div class="p-2.5 border-b-2 border-[#e4d2ba] bg-[#f8ecd9]/90 shrink-0">
+      <div class="flex items-center justify-between mb-1.5 px-0.5">
+        <span class="text-[11px] font-extrabold text-[#4a2e19] flex items-center gap-1">🗺️ 万里世界沙盘 <span class="text-[10px] font-semibold text-[#8a6d54]">(点击跳转)</span></span>
+        <span id="hudZoomLabel" class="text-[10px] font-bold px-1.5 py-0.5 rounded-md bg-amber-100 text-amber-900 border border-amber-300 tabular-nums">100%</span>
+      </div>
+      <div class="relative rounded-xl overflow-hidden border-2 border-[#5c3d28] bg-[#1b6b93] cursor-pointer shadow-inner">
+        <canvas id="minimapCanvas" width="288" height="202" class="block w-full h-[142px]"></canvas>
+      </div>
+    </div>
+
+    <div class="px-3.5 py-2 border-b-2 border-[#e4d2ba] bg-[#fbf3e6] flex items-center justify-between shrink-0">
+      <div class="flex items-center gap-1.5">
+        <span id="inspectorIcon" class="text-sm">🌐</span>
+        <h2 id="inspectorTitle" class="text-xs font-extrabold tracking-wide text-[#4a2e19]">世界总览</h2>
+      </div>
+      <div class="flex items-center gap-1.5">
+        <button id="btnFollowToggle" class="hidden text-[11px] px-2.5 py-0.5 rounded-full bg-sky-200 text-sky-900 border border-[#5c3d28] font-bold hover:bg-sky-300 transition">🎯 跟随</button>
+        <button id="btnBackOverview" class="hidden text-[11px] px-2 py-0.5 rounded-full bg-[#fffdf8] text-[#5c3d28] border border-[#b89a78] font-bold hover:bg-amber-100 transition">返回总览</button>
+      </div>
+    </div>
+    <div id="inspectorBody" class="flex-1 overflow-y-auto custom-scroll p-3 space-y-2.5 text-xs"></div>
+  </aside>
+
+  <!-- 底部：卡通上帝权柄工具栏 -->
+  <footer class="fixed bottom-3 left-1/2 -translate-x-1/2 z-20 max-w-[96vw] pointer-events-auto">
+    <div class="toon-panel rounded-2xl px-2 py-1.5 flex items-center gap-1 overflow-x-auto custom-scroll">
+      <button class="tool-btn active flex flex-col items-center justify-center min-w-[50px] px-2 py-1.5 rounded-xl text-[#4a2e19]" data-tool="inspect" title="观察与追踪小人 (快捷键 1)">
+        <span class="text-lg leading-none">👁️</span>
+        <span class="text-[10px] mt-1 font-bold whitespace-nowrap">观察</span>
+      </button>
+      <div class="w-0.5 h-7 bg-[#e0ccb2] mx-0.5 shrink-0"></div>
+
+      <button class="tool-btn flex flex-col items-center justify-center min-w-[50px] px-2 py-1.5 rounded-xl text-[#4a2e19]" data-tool="spawn_human" title="降下凡人（按住涂抹成群降生，快捷键 2）">
+        <span class="text-lg leading-none">🧑</span>
+        <span class="text-[10px] mt-1 font-bold whitespace-nowrap">造人</span>
+      </button>
+      <button class="tool-btn flex flex-col items-center justify-center min-w-[54px] px-2 py-1.5 rounded-xl text-[#4a2e19]" data-tool="spawn_crowd" title="创世洪流：一次降生 500 位居民与新城邦！">
+        <span class="text-lg leading-none">👥</span>
+        <span class="text-[10px] mt-1 font-bold whitespace-nowrap">+500人</span>
+      </button>
+      <button class="tool-btn flex flex-col items-center justify-center min-w-[50px] px-2 py-1.5 rounded-xl text-[#4a2e19]" data-tool="spawn_animal" title="播撒生灵：梅花鹿、绵羊 (快捷键 3)">
+        <span class="text-lg leading-none">🦌</span>
+        <span class="text-[10px] mt-1 font-bold whitespace-nowrap">生灵</span>
+      </button>
+      <button class="tool-btn flex flex-col items-center justify-center min-w-[50px] px-2 py-1.5 rounded-xl text-[#4a2e19]" data-tool="forest" title="生命甘露：催生森林与樱花 (快捷键 4)">
+        <span class="text-lg leading-none">🌳</span>
+        <span class="text-[10px] mt-1 font-bold whitespace-nowrap">森林</span>
+      </button>
+      <button class="tool-btn flex flex-col items-center justify-center min-w-[50px] px-2 py-1.5 rounded-xl text-[#4a2e19]" data-tool="flower" title="播撒繁花：让原野绽放花海">
+        <span class="text-lg leading-none">🌷</span>
+        <span class="text-[10px] mt-1 font-bold whitespace-nowrap">花海</span>
+      </button>
+      <div class="w-0.5 h-7 bg-[#e0ccb2] mx-0.5 shrink-0"></div>
+
+      <button class="tool-btn flex flex-col items-center justify-center min-w-[50px] px-2 py-1.5 rounded-xl text-[#4a2e19]" data-tool="bless" title="神圣赐福：治愈、长寿、提升信仰 (快捷键 5)">
+        <span class="text-lg leading-none">✨</span>
+        <span class="text-[10px] mt-1 font-bold whitespace-nowrap">赐福</span>
+      </button>
+      <button class="tool-btn flex flex-col items-center justify-center min-w-[50px] px-2 py-1.5 rounded-xl text-[#4a2e19]" data-tool="love" title="爱神之箭：促成良缘 (快捷键 6)">
+        <span class="text-lg leading-none">💖</span>
+        <span class="text-[10px] mt-1 font-bold whitespace-nowrap">爱神</span>
+      </button>
+      <button class="tool-btn flex flex-col items-center justify-center min-w-[50px] px-2 py-1.5 rounded-xl text-[#4a2e19]" data-tool="inspire" title="启迪灵感：推动科技突破 (快捷键 7)">
+        <span class="text-lg leading-none">💡</span>
+        <span class="text-[10px] mt-1 font-bold whitespace-nowrap">启迪</span>
+      </button>
+      <button class="tool-btn flex flex-col items-center justify-center min-w-[50px] px-2 py-1.5 rounded-xl text-[#4a2e19]" data-tool="festival" title="降下庆典：全城欢舞绽放烟花">
+        <span class="text-lg leading-none">🎆</span>
+        <span class="text-[10px] mt-1 font-bold whitespace-nowrap">庆典</span>
+      </button>
+      <button class="tool-btn flex flex-col items-center justify-center min-w-[50px] px-2 py-1.5 rounded-xl text-[#4a2e19]" data-tool="weather" title="呼风唤雨：切换天象 (快捷键 8)">
+        <span class="text-lg leading-none">🌦️</span>
+        <span class="text-[10px] mt-1 font-bold whitespace-nowrap">天气</span>
+      </button>
+      <div class="w-0.5 h-7 bg-[#e0ccb2] mx-0.5 shrink-0"></div>
+
+      <button class="tool-btn flex flex-col items-center justify-center min-w-[50px] px-2 py-1.5 rounded-xl text-[#4a2e19]" data-tool="raise" title="抬升陆地 / 造山成矿">
+        <span class="text-lg leading-none">⛰️</span>
+        <span class="text-[10px] mt-1 font-bold whitespace-nowrap">造陆</span>
+      </button>
+      <button class="tool-btn flex flex-col items-center justify-center min-w-[50px] px-2 py-1.5 rounded-xl text-[#4a2e19]" data-tool="water" title="掘地成海 / 化为碧水">
+        <span class="text-lg leading-none">🌊</span>
+        <span class="text-[10px] mt-1 font-bold whitespace-nowrap">成海</span>
+      </button>
+      <div class="w-0.5 h-7 bg-[#e0ccb2] mx-0.5 shrink-0"></div>
+
+      <button class="tool-btn flex flex-col items-center justify-center min-w-[50px] px-2 py-1.5 rounded-xl text-rose-800" data-tool="lightning" title="降下天雷 (快捷键 9)">
+        <span class="text-lg leading-none">⚡</span>
+        <span class="text-[10px] mt-1 font-bold whitespace-nowrap">天雷</span>
+      </button>
+      <button class="tool-btn flex flex-col items-center justify-center min-w-[50px] px-2 py-1.5 rounded-xl text-orange-800" data-tool="meteor" title="陨石天降">
+        <span class="text-lg leading-none">☄️</span>
+        <span class="text-[10px] mt-1 font-bold whitespace-nowrap">陨石</span>
+      </button>
+    </div>
+  </footer>
+
+  <!-- 重塑世界绘本模态框 -->
+  <div id="newWorldModal" class="fixed inset-0 z-50 bg-[#1e293b]/55 backdrop-blur-sm hidden items-center justify-center p-4">
+    <div class="toon-panel rounded-3xl max-w-sm w-full p-5 space-y-4">
+      <div class="flex items-center gap-3">
+        <span class="text-3xl">🌍</span>
+        <div>
+          <h3 class="text-base font-extrabold text-[#4a2e19]">重塑万里卡通新大陆？</h3>
+          <p class="text-xs text-[#7a5b42] font-medium">支持 15,000 人同界演进，选择地貌格局</p>
+        </div>
+      </div>
+      <div class="grid grid-cols-3 gap-2.5 text-xs">
+        <button class="preset-btn toon-card rounded-2xl p-3 text-center transition border-amber-500 bg-amber-100/80" data-preset="archipelago">
+          <div class="text-2xl">🏝️</div>
+          <div class="font-extrabold text-[#4a2e19] mt-1">星罗群岛</div>
+        </button>
+        <button class="preset-btn toon-card rounded-2xl p-3 text-center transition hover:bg-amber-50" data-preset="continent">
+          <div class="text-2xl">🏔️</div>
+          <div class="font-extrabold text-[#4a2e19] mt-1">翡翠大陆</div>
+        </button>
+        <button class="preset-btn toon-card rounded-2xl p-3 text-center transition hover:bg-amber-50" data-preset="twin">
+          <div class="text-2xl">⛵</div>
+          <div class="font-extrabold text-[#4a2e19] mt-1">双子海峡</div>
+        </button>
+      </div>
+      <div class="flex items-center justify-end gap-2 pt-1">
+        <button id="btnCancelNewWorld" class="px-4 py-2 rounded-xl text-xs font-bold bg-[#f3e5cf] hover:bg-[#e8d5b7] text-[#5c3d28] border-2 border-[#c8ae8d] transition">取消</button>
+        <button id="btnConfirmNewWorld" class="toon-btn px-5 py-2 rounded-xl text-xs font-extrabold bg-amber-400 hover:bg-amber-300 text-[#451a03]">开启创世</button>
+      </div>
+    </div>
+  </div>
+
+<script>
+(() => {
+  'use strict';
+
+  // =========================================================
+  // 1. 音效引擎（纯 Web Audio API 合成）
+  // =========================================================
+  const SoundFX = {
+    ctx: null,
+    enabled: true,
+    init() {
+      if (!this.ctx) {
+        const AC = window.AudioContext || window.webkitAudioContext;
+        if (AC) this.ctx = new AC();
+      }
+      if (this.ctx && this.ctx.state === 'suspended') this.ctx.resume().catch(() => {});
+    },
+    play(type) {
+      if (!this.enabled) return;
+      this.init();
+      if (!this.ctx) return;
+      const now = this.ctx.currentTime;
+      try {
+        if (type === 'click') {
+          const o = this.ctx.createOscillator(), g = this.ctx.createGain();
+          o.type = 'sine';
+          o.frequency.setValueAtTime(560, now);
+          o.frequency.exponentialRampToValueAtTime(840, now + 0.055);
+          g.gain.setValueAtTime(0.055, now);
+          g.gain.exponentialRampToValueAtTime(0.001, now + 0.065);
+          o.connect(g).connect(this.ctx.destination);
+          o.start(now); o.stop(now + 0.07);
+        } else if (type === 'bless' || type === 'inspire' || type === 'love' || type === 'festival') {
+          const notes = type === 'love' ? [523.25, 659.25, 783.99, 1046.5]
+                      : type === 'festival' ? [587.33, 739.99, 880, 1174.66]
+                      : [440, 554.37, 659.25, 880];
+          notes.forEach((freq, i) => {
+            const o = this.ctx.createOscillator(), g = this.ctx.createGain();
+            o.type = 'triangle';
+            o.frequency.setValueAtTime(freq, now + i * 0.055);
+            g.gain.setValueAtTime(0.001, now + i * 0.055);
+            g.gain.linearRampToValueAtTime(0.07, now + i * 0.055 + 0.02);
+            g.gain.exponentialRampToValueAtTime(0.001, now + i * 0.055 + 0.36);
+            o.connect(g).connect(this.ctx.destination);
+            o.start(now + i * 0.055); o.stop(now + i * 0.055 + 0.38);
+          });
+        } else if (type === 'spawn') {
+          const o = this.ctx.createOscillator(), g = this.ctx.createGain();
+          o.type = 'sine';
+          o.frequency.setValueAtTime(380, now);
+          o.frequency.exponentialRampToValueAtTime(760, now + 0.12);
+          g.gain.setValueAtTime(0.075, now);
+          g.gain.exponentialRampToValueAtTime(0.001, now + 0.15);
+          o.connect(g).connect(this.ctx.destination);
+          o.start(now); o.stop(now + 0.16);
+        } else if (type === 'lightning' || type === 'meteor') {
+          const dur = type === 'meteor' ? 0.65 : 0.42;
+          const bufSize = Math.floor(this.ctx.sampleRate * dur);
+          const buf = this.ctx.createBuffer(1, bufSize, this.ctx.sampleRate);
+          const data = buf.getChannelData(0);
+          for (let i = 0; i < bufSize; i++) data[i] = (Math.random() * 2 - 1) * Math.exp(-i / (bufSize * 0.28));
+          const src = this.ctx.createBufferSource(); src.buffer = buf;
+          const filter = this.ctx.createBiquadFilter(); filter.type = 'lowpass';
+          filter.frequency.setValueAtTime(type === 'meteor' ? 320 : 900, now);
+          filter.frequency.exponentialRampToValueAtTime(80, now + dur);
+          const g = this.ctx.createGain();
+          g.gain.setValueAtTime(type === 'meteor' ? 0.22 : 0.16, now);
+          g.gain.exponentialRampToValueAtTime(0.001, now + dur);
+          src.connect(filter).connect(g).connect(this.ctx.destination);
+          src.start(now);
+        } else if (type === 'terraform') {
+          const o = this.ctx.createOscillator(), g = this.ctx.createGain();
+          o.type = 'sine';
+          o.frequency.setValueAtTime(220, now);
+          o.frequency.exponentialRampToValueAtTime(140, now + 0.1);
+          g.gain.setValueAtTime(0.055, now);
+          g.gain.exponentialRampToValueAtTime(0.001, now + 0.12);
+          o.connect(g).connect(this.ctx.destination);
+          o.start(now); o.stop(now + 0.13);
+        }
+      } catch (e) {}
+    }
+  };
+
+  // =========================================================
+  // 2. 超大世界常量（240×168 瓦片 = 7680×5376 像素，支持 15,000 人！）
+  // =========================================================
+  const GRID_W = 240;
+  const GRID_H = 168;
+  const TILE = 32;
+  const WORLD_W = GRID_W * TILE; // 7680
+  const WORLD_H = GRID_H * TILE; // 5376
+  const MAX_HUMANS = 15000;      // 支持上万人同时存活演进！
+  const CHUNK_SIZE = 320;        // 空间分桶尺寸（每桶 10×10 瓦片）
+  const CHUNK_COLS = Math.ceil(WORLD_W / CHUNK_SIZE);
+  const CHUNK_ROWS = Math.ceil(WORLD_H / CHUNK_SIZE);
+  const OUTLINE = '#332014';
+
+  const T = {
+    DEEP_WATER: 0,
+    SHALLOW_WATER: 1,
+    SAND: 2,
+    GRASS: 3,
+    FOREST: 4,
+    HILL: 5,
+    MOUNTAIN: 6,
+    SNOW: 7,
+    FARM: 8,
+    ROAD: 9
+  };
+
+  const SEASONS = [
+    { name: '春', icon: '🌸', tint: 'rgba(255, 228, 238, 0.04)', cropRate: 1.35 },
+    { name: '夏', icon: '🌻', tint: 'rgba(254, 243, 199, 0.04)', cropRate: 1.55 },
+    { name: '秋', icon: '🍁', tint: 'rgba(251, 146, 60, 0.07)',  cropRate: 1.1  },
+    { name: '冬', icon: '❄️', tint: 'rgba(224, 242, 254, 0.11)', cropRate: 0.45 }
+  ];
+
+  const WEATHERS = [
+    { id: 'clear', name: '晴朗', icon: '☀️' },
+    { id: 'rain', name: '细雨', icon: '🌧️' },
+    { id: 'storm', name: '雷暴', icon: '⛈️' },
+    { id: 'snow', name: '飞雪', icon: '🌨️' },
+    { id: 'meteor_shower', name: '星雨', icon: '🌠' }
+  ];
+
+  const SURNAMES = ['林', '苏', '洛', '叶', '江', '沈', '顾', '陆', '谢', '白', '云', '风', '星', '秦', '楚', '沐', '苍', '黎', '萧', '晏', '温', '许', '程', '宋', '唐', '韩'];
+  const GIVEN_M = ['渊', '衡', '明', '川', '泽', '尘', '凛', '澈', '舟', '言', '景', '墨', '修', '远', '辰', '风', '朗', '岳', '霄', '怀', '野', '安'];
+  const GIVEN_F = ['溪', '瑶', '汐', '月', '岚', '清', '璃', '音', '晚', '宁', '雪', '微', '语', '棠', '灵', '然', '初', '弦', '婉', '禾', '昭', '晴'];
+
+  const SKIN_TONES = ['#ffe0bd', '#ffd1a3', '#f5be8e', '#e5a97c'];
+  const HAIR_COLORS = ['#2e1f18', '#5c3a21', '#b45309', '#d97706', '#9a3412', '#1e293b', '#831843'];
+  const HAIR_STYLES = ['short', 'bob', 'pigtails', 'bun', 'spiky', 'long'];
+
+  const TRIBE_NAMES = [
+    '风铃王国', '红枫城邦', '翡翠公国', '星辰古国',
+    '微光聚落', '云朵帝国', '琥珀山庄', '碧海同盟',
+    '樱谷领地', '霜月皇朝', '晨曦联邦', '金麦自由城',
+    '青丘圣国', '苍澜郡', '白鹿公国', '落霞城'
+  ];
+  const TRIBE_COLORS = [
+    '#38bdf8', '#fb7185', '#34d399', '#a78bfa',
+    '#f59e0b', '#f97316', '#2dd4bf', '#60a5fa',
+    '#f472b6', '#818cf8', '#a3e635', '#fbbf24'
+  ];
+
+  const TRAITS = [
+    { id: 'diligent', name: '勤劳', icon: '⚒️', desc: '干活充满干劲，产出翻倍' },
+    { id: 'brave',    name: '勇敢', icon: '🛡️', desc: '保护城邦，无惧险阻' },
+    { id: 'romantic', name: '浪漫', icon: '🌹', desc: '憧憬爱情，爱写情诗' },
+    { id: 'curious',  name: '好奇', icon: '🔭', desc: '总在研究新鲜事物' },
+    { id: 'kind',     name: '仁慈', icon: '🕊️', desc: '人缘极佳，温暖大家' },
+    { id: 'devout',   name: '虔诚', icon: '🙏', desc: '常向神明祈福许愿' },
+    { id: 'genius',   name: '天才', icon: '🌟', desc: '极大加速文明科技进步' },
+    { id: 'wanderer', name: '游侠', icon: '🧭', desc: '喜欢漫步远方山水' },
+    { id: 'gourmet',  name: '吃货', icon: '🥐', desc: '热爱面包与烤鱼，心情超好' },
+    { id: 'calm',     name: '恬静', icon: '🍃', desc: '心态平和，长寿安康' }
+  ];
+
+  const ROLES = {
+    forager:  { name: '采果人', icon: '🧺', hat: 'none',    tool: 'basket' },
+    farmer:   { name: '农夫',   icon: '🌾', hat: 'straw',   tool: 'scythe' },
+    builder:  { name: '工匠',   icon: '🔨', hat: 'bandana', tool: 'hammer' },
+    miner:    { name: '矿工',   icon: '⛏️', hat: 'helmet',  tool: 'pickaxe' },
+    guard:    { name: '守卫',   icon: '🛡️', hat: 'knight',  tool: 'spear' },
+    scholar:  { name: '学者',   icon: '📜', hat: 'glasses', tool: 'scroll' },
+    bard:     { name: '诗人',   icon: '🎵', hat: 'feather', tool: 'lute' },
+    merchant: { name: '商旅',   icon: '🎒', hat: 'straw',   tool: 'pack' },
+    chief:    { name: '君主',   icon: '👑', hat: 'crown',   tool: 'scepter' }
+  };
+
+  const ERAS = [
+    { name: '草木初生', minTech: 0,   icon: '🌱' },
+    { name: '田园牧歌', minTech: 45,  icon: '🌾' },
+    { name: '风车工坊', minTech: 120, icon: '⚙️' },
+    { name: '石城兴盛', minTech: 240, icon: '🏰' },
+    { name: '启蒙星图', minTech: 400, icon: '🔭' },
+    { name: '星辉奇境', minTech: 650, icon: '✨' }
+  ];
+
+  const SPEECH_LINES = [
+    '今天微风好舒服呀~', '刚烤的麦饼真香！', '你看那朵云像小羊！',
+    '今年肯定是大丰收！', '我想建一座大风车！', '听说海那边有神秘新大陆',
+    '昨晚的星星好亮呀', '愿苍穹之神保佑我们', '集市上好热闹呀！',
+    '这片花海真漂亮！', '干完活去酒馆喝一杯！', '嘿咻嘿咻，加把劲！'
+  ];
+
+  // =========================================================
+  // 3. 平滑二维噪声工具
+  // =========================================================
+  function createNoise(seed) {
+    let s = seed >>> 0;
+    const rand = () => { s = (s * 1664525 + 1013904223) >>> 0; return s / 4294967296; };
+    const perm = new Uint8Array(512);
+    const p = new Uint8Array(256);
+    for (let i = 0; i < 256; i++) p[i] = i;
+    for (let i = 255; i > 0; i--) {
+      const j = Math.floor(rand() * (i + 1));
+      const tmp = p[i]; p[i] = p[j]; p[j] = tmp;
+    }
+    for (let i = 0; i < 512; i++) perm[i] = p[i & 255];
+
+    const fade = t => t * t * t * (t * (t * 6 - 15) + 10);
+    const lerp = (a, b, t) => a + t * (b - a);
+    const hash = (ix, iy) => perm[(perm[ix & 255] + iy) & 255] / 255;
+
+    function valueNoise(x, y) {
+      const xi = Math.floor(x), yi = Math.floor(y);
+      const xf = x - xi, yf = y - yi;
+      const u = fade(xf), v = fade(yf);
+      return lerp(
+        lerp(hash(xi, yi), hash(xi + 1, yi), u),
+        lerp(hash(xi, yi + 1), hash(xi + 1, yi + 1), u),
+        v
+      );
+    }
+
+    return function fbm(x, y, octaves = 4) {
+      let val = 0, amp = 0.5, freq = 1, max = 0;
+      for (let i = 0; i < octaves; i++) {
+        val += valueNoise(x * freq, y * freq) * amp;
+        max += amp;
+        amp *= 0.5;
+        freq *= 2.02;
+      }
+      return val / max;
+    };
+  }
+
+  // =========================================================
+  // 4. 世界全局状态与空间分桶索引
+  // =========================================================
+  const state = {
+    seed: Math.floor(Math.random() * 999999),
+    preset: 'archipelago',
+    paused: false,
+    speed: 1,
+    activeTool: 'inspect',
+    timeTicks: 0,
+    frameCount: 0,
+    year: 1,
+    seasonIdx: 0,
+    dayTime: 0.40,
+    weatherIdx: 0,
+    weatherTimer: 55,
+
+    tiles: null,
+    elevation: null,
+    trees: null,      // 0 无, 1 阔叶, 2 松树, 3 樱花, 4 浆果
+    flowers: null,    // 0 无, 1..4 彩花
+    shells: null,     // 0 无, 1 贝壳, 2 海星
+    ores: null,       // 0 无, 1 石矿, 2 星金水晶
+    fires: null,
+    activeFireIndices: new Set(),
+
+    tribes: [],
+    tribeMap: new Map(),
+    tribePopCounts: new Map(),
+    humans: [],
+    humanChunks: Array.from({ length: CHUNK_COLS * CHUNK_ROWS }, () => []),
+    animals: [],
+    buildings: [],
+    buildingChunks: Array.from({ length: CHUNK_COLS * CHUNK_ROWS }, () => []),
+    boats: [],
+    clouds: [],
+    birds: [],
+    coastFoam: [],
+    particles: [],
+    floatingTexts: [],
+    lightnings: [],
+    meteors: [],
+    weatherDrops: [],
+
+    chronicle: [],
+    chronicleFilter: 'all',
+    popHistory: [],
+    popSampleTimer: 0,
+
+    selectedHumanId: null,
+    selectedTribeId: null,
+    followSelected: false,
+    shakeTime: 0,
+    shakeMag: 0,
+
+    nextId: 1,
+    terrainDirty: true
+  };
+
+  // 超平滑高分辨率地形离屏画布（960 × 672 双线性等高线，丝滑绘本质感！）
+  const terrainCanvas = document.createElement('canvas');
+  terrainCanvas.width = 960;
+  terrainCanvas.height = 672;
+  const terrainCtx = terrainCanvas.getContext('2d');
+
+  // 相机状态（支持从 0.16 宏观鸟瞰万里大陆，到 3.2 特写看小人眨眼！）
+  const camera = {
+    x: WORLD_W / 2,
+    y: WORLD_H / 2,
+    zoom: 0.72,
+    minZoom: 0.16,
+    maxZoom: 3.2,
+    isDragging: false,
+    dragMoved: false,
+    lastX: 0,
+    lastY: 0,
+    painting: false
+  };
+
+  const canvas = document.getElementById('worldCanvas');
+  const ctx = canvas.getContext('2d');
+  const miniCanvas = document.getElementById('minimapCanvas');
+  const miniCtx = miniCanvas.getContext('2d');
+
+  const clamp = (v, min, max) => Math.max(min, Math.min(max, v));
+  const dist = (x1, y1, x2, y2) => Math.hypot(x2 - x1, y2 - y1);
+  const pick = arr => arr[Math.floor(Math.random() * arr.length)];
+  const randRange = (a, b) => a + Math.random() * (b - a);
+  const idxOf = (gx, gy) => gy * GRID_W + gx;
+  const inBounds = (gx, gy) => gx >= 0 && gx < GRID_W && gy >= 0 && gy < GRID_H;
+  const isWalkable = (t) => t !== T.DEEP_WATER && t !== T.SHALLOW_WATER && t !== T.SNOW;
+  const chunkIdxOf = (x, y) => {
+    const cx = clamp(Math.floor(x / CHUNK_SIZE), 0, CHUNK_COLS - 1);
+    const cy = clamp(Math.floor(y / CHUNK_SIZE), 0, CHUNK_ROWS - 1);
+    return cy * CHUNK_COLS + cx;
+  };
+
+  function screenToWorld(sx, sy) {
+    const rect = canvas.getBoundingClientRect();
+    return {
+      x: (sx - rect.width / 2) / camera.zoom + camera.x,
+      y: (sy - rect.height / 2) / camera.zoom + camera.y
+    };
+  }
+
+  function showToast(msg) {
+    const box = document.getElementById('toastBox');
+    const txt = document.getElementById('toastText');
+    txt.textContent = msg;
+    box.classList.remove('hidden', 'toast-enter');
+    void box.offsetWidth;
+    box.classList.add('toast-enter');
+    clearTimeout(showToast._t);
+    showToast._t = setTimeout(() => box.classList.add('hidden'), 2600);
+  }
+
+  function addChronicle(text, category = 'world', focus = null, icon = '✨') {
+    const timeStr = `第${state.year}年·${SEASONS[state.seasonIdx].name}`;
+    state.chronicle.unshift({ id: state.nextId++, timeStr, text, category, focus, icon });
+    if (state.chronicle.length > 85) state.chronicle.pop();
+    renderChronicle();
+  }
+
+  // =========================================================
+  // 5. 超大绘本大陆生成 & 平滑等高线烘焙
+  // =========================================================
+  function generateWorld(preset = state.preset) {
+    state.seed = Math.floor(Math.random() * 999999);
+    state.preset = preset;
+    state.timeTicks = 0;
+    state.year = 1;
+    state.seasonIdx = 0;
+    state.dayTime = 0.42;
+    state.weatherIdx = 0;
+    state.weatherTimer = 55;
+
+    state.tribes = [];
+    state.tribeMap.clear();
+    state.tribePopCounts.clear();
+    state.humans = [];
+    state.animals = [];
+    state.buildings = [];
+    state.boats = [];
+    state.clouds = [];
+    state.birds = [];
+    state.particles = [];
+    state.floatingTexts = [];
+    state.lightnings = [];
+    state.meteors = [];
+    state.chronicle = [];
+    state.popHistory = [];
+    state.activeFireIndices.clear();
+    state.selectedHumanId = null;
+    state.selectedTribeId = null;
+    state.followSelected = false;
+    state.humanChunks.forEach(c => c.length = 0);
+    state.buildingChunks.forEach(c => c.length = 0);
+
+    const elevNoise = createNoise(state.seed);
+    const moistNoise = createNoise(state.seed + 1337);
+    const total = GRID_W * GRID_H;
+    state.tiles = new Uint8Array(total);
+    state.elevation = new Float32Array(total);
+    state.trees = new Uint8Array(total);
+    state.flowers = new Uint8Array(total);
+    state.shells = new Uint8Array(total);
+    state.ores = new Uint8Array(total);
+    state.fires = new Float32Array(total);
+
+    for (let gy = 0; gy < GRID_H; gy++) {
+      for (let gx = 0; gx < GRID_W; gx++) {
+        const nx = (gx / GRID_W) * 2 - 1;
+        const ny = (gy / GRID_H) * 2 - 1;
+        let falloff = 0;
+
+        if (preset === 'continent') {
+          const d = Math.hypot(nx * 0.92, ny * 1.02);
+          falloff = Math.max(0, 1.05 - d * 1.02);
+        } else if (preset === 'twin') {
+          const d1 = Math.hypot((nx + 0.46) * 1.28, ny * 1.1);
+          const d2 = Math.hypot((nx - 0.46) * 1.28, ny * 1.1);
+          falloff = Math.max(0, 1.04 - Math.min(d1, d2) * 1.06);
+        } else {
+          const d = Math.hypot(nx * 0.88, ny * 0.92);
+          const islandWave = elevNoise(gx * 0.022, gy * 0.022, 3);
+          falloff = Math.max(0, 1.1 - d * 0.94) * (0.68 + islandWave * 0.62);
+        }
+
+        const n = elevNoise(gx * 0.032, gy * 0.032, 4);
+        const h = clamp(n * 0.68 + falloff * 0.60 - 0.21, 0, 1);
+        const m = moistNoise(gx * 0.042, gy * 0.042, 3);
+        const i = idxOf(gx, gy);
+        state.elevation[i] = h;
+        classifyTile(i, h, m);
+      }
+    }
+
+    state.terrainDirty = true;
+    bakeSmoothTerrain();
+
+    // 生成 8 个初始大型王国，分布在广阔大陆各处，开局即有 ~480 位生机勃勃的居民！
+    const spots = findGoodTribeSpots(8);
+    spots.forEach((spot, idx) => {
+      const tribe = createTribe(spot.x, spot.y, idx);
+      buildStarterSettlement(tribe);
+
+      // 每个初始王国 60 人，开局总计 480 人，迅速向数千、上万人繁荣发展！
+      const rolePool = ['chief', 'farmer', 'farmer', 'farmer', 'builder', 'builder', 'forager', 'miner', 'scholar', 'bard', 'guard', 'merchant'];
+      for (let k = 0; k < 60; k++) {
+        const ang = Math.random() * Math.PI * 2;
+        const r = randRange(25, 190);
+        const hx = clamp(spot.x + Math.cos(ang) * r, TILE * 3, WORLD_W - TILE * 3);
+        const hy = clamp(spot.y + Math.sin(ang) * r, TILE * 3, WORLD_H - TILE * 3);
+        const gx = Math.floor(hx / TILE), gy = Math.floor(hy / TILE);
+        const fx = (inBounds(gx, gy) && isWalkable(state.tiles[idxOf(gx, gy)])) ? hx : spot.x + randRange(-25, 25);
+        const fy = (inBounds(gx, gy) && isWalkable(state.tiles[idxOf(gx, gy)])) ? hy : spot.y + randRange(-25, 25);
+        const role = k === 0 ? 'chief' : rolePool[1 + (k % (rolePool.length - 1))];
+        const human = createHuman(fx, fy, tribe.id, { age: randRange(16, 36), role });
+        if (k === 0) tribe.chiefId = human.id;
+      }
+    });
+
+    // 野生动物（鹿群、绵羊、灰狼）
+    for (let i = 0; i < 130; i++) {
+      const pos = findRandomLandPos();
+      if (pos) createAnimal(i < 65 ? 'deer' : i < 115 ? 'sheep' : 'wolf', pos.x, pos.y);
+    }
+
+    // 海洋小帆船
+    for (let i = 0; i < 18; i++) {
+      const wp = findRandomWaterPos();
+      if (wp) {
+        state.boats.push({
+          id: state.nextId++, x: wp.x, y: wp.y,
+          angle: Math.random() * Math.PI * 2,
+          speed: randRange(16, 26),
+          color: TRIBE_COLORS[i % TRIBE_COLORS.length],
+          turnTimer: randRange(4, 9)
+        });
+      }
+    }
+
+    // 蓬松卡通白云
+    for (let i = 0; i < 36; i++) {
+      state.clouds.push({
+        x: Math.random() * WORLD_W, y: Math.random() * WORLD_H,
+        scale: randRange(0.9, 1.9), speed: randRange(9, 18)
+      });
+    }
+
+    // 飞翔的小白鸟
+    for (let i = 0; i < 32; i++) {
+      state.birds.push({
+        x: Math.random() * WORLD_W, y: Math.random() * WORLD_H,
+        ang: Math.random() * Math.PI * 2, speed: randRange(36, 56), flap: Math.random() * Math.PI * 2
+      });
+    }
+
+    rebuildChunks();
+    initWeatherParticles();
+
+    // 初始镜头温柔聚焦在第一个王国附近，既精致清晰又能感受到世界之宏大
+    if (spots.length > 0) {
+      camera.x = spots[0].x;
+      camera.y = spots[0].y;
+      camera.zoom = 1.05;
+    } else {
+      camera.x = WORLD_W / 2; camera.y = WORLD_H / 2; camera.zoom = 0.5;
+    }
+
+    addChronicle(`万里大陆初开！${spots.length} 大王国在绿野与海湾间同时点亮了万家灯火。`, 'world', { x: camera.x, y: camera.y }, '🌅');
+    state.popHistory.push(state.humans.length);
+    renderInspector();
+    renderChronicle();
+    updateHUD();
+  }
+
+  function buildStarterSettlement(tribe) {
+    createBuilding('campfire', tribe.x, tribe.y, tribe.id);
+    // 铺设精致的鹅卵石十字小路
+    const cgx = Math.floor(tribe.x / TILE), cgy = Math.floor(tribe.y / TILE);
+    for (let d = -4; d <= 4; d++) {
+      [[cgx + d, cgy], [cgx, cgy + d]].forEach(([rx, ry]) => {
+        if (inBounds(rx, ry)) {
+          const ii = idxOf(rx, ry);
+          if (state.tiles[ii] === T.GRASS || state.tiles[ii] === T.FOREST) {
+            state.tiles[ii] = T.ROAD;
+            state.trees[ii] = 0; state.flowers[ii] = 0;
+          }
+        }
+      });
+    }
+    // 初始建筑群：民居、风车、集市、酒馆
+    const layout = [
+      ['house', 64, -46], ['house', -66, -42], ['house', 68, 52],
+      ['windmill', -82, 48], ['market', 12, -74], ['tavern', -14, 72]
+    ];
+    layout.forEach(([type, dx, dy]) => {
+      const bx = clamp(tribe.x + dx, TILE * 3, WORLD_W - TILE * 3);
+      const by = clamp(tribe.y + dy, TILE * 3, WORLD_H - TILE * 3);
+      const gx = Math.floor(bx / TILE), gy = Math.floor(by / TILE);
+      if (inBounds(gx, gy) && isWalkable(state.tiles[idxOf(gx, gy)])) {
+        createBuilding(type, bx, by, tribe.id);
+      }
+    });
+    // 周围开辟金色麦田
+    for (let dy = -5; dy <= 5; dy++) {
+      for (let dx = -5; dx <= 5; dx++) {
+        const ad = Math.abs(dx) + Math.abs(dy);
+        if (ad >= 4 && ad <= 6 && Math.random() < 0.28) {
+          const nx = cgx + dx, ny = cgy + dy;
+          if (inBounds(nx, ny)) {
+            const ii = idxOf(nx, ny);
+            if (state.tiles[ii] === T.GRASS || state.tiles[ii] === T.FOREST) {
+              state.tiles[ii] = T.FARM; state.trees[ii] = 0; state.flowers[ii] = 0;
+            }
+          }
+        }
+      }
+    }
+  }
+
+  function classifyTile(i, h, m = 0.5) {
+    state.trees[i] = 0;
+    state.flowers[i] = 0;
+    state.shells[i] = 0;
+    state.ores[i] = 0;
+    if (h < 0.29) {
+      state.tiles[i] = T.DEEP_WATER;
+    } else if (h < 0.388) {
+      state.tiles[i] = T.SHALLOW_WATER;
+    } else if (h < 0.435) {
+      state.tiles[i] = T.SAND;
+      if (Math.random() < 0.06) state.shells[i] = Math.random() < 0.5 ? 1 : 2;
+    } else if (h < 0.68) {
+      if (m > 0.53 && Math.random() < 0.42) {
+        state.tiles[i] = T.FOREST;
+        const r = Math.random();
+        state.trees[i] = r < 0.14 ? 4 : r < 0.30 ? 3 : r < 0.64 ? 2 : 1;
+      } else {
+        state.tiles[i] = T.GRASS;
+        if (Math.random() < 0.13) state.flowers[i] = 1 + Math.floor(Math.random() * 4);
+      }
+    } else if (h < 0.785) {
+      state.tiles[i] = T.HILL;
+      if (Math.random() < 0.07) state.ores[i] = Math.random() < 0.28 ? 2 : 1;
+    } else if (h < 0.875) {
+      state.tiles[i] = T.MOUNTAIN;
+      if (Math.random() < 0.09) state.ores[i] = Math.random() < 0.35 ? 2 : 1;
+    } else {
+      state.tiles[i] = T.SNOW;
+    }
+  }
+
+  function sampleElevation(gxFloat, gyFloat) {
+    const x0 = clamp(Math.floor(gxFloat), 0, GRID_W - 1);
+    const y0 = clamp(Math.floor(gyFloat), 0, GRID_H - 1);
+    const x1 = clamp(x0 + 1, 0, GRID_W - 1);
+    const y1 = clamp(y0 + 1, 0, GRID_H - 1);
+    const fx = gxFloat - x0, fy = gyFloat - y0;
+    const h00 = state.elevation[idxOf(x0, y0)];
+    const h10 = state.elevation[idxOf(x1, y0)];
+    const h01 = state.elevation[idxOf(x0, y1)];
+    const h11 = state.elevation[idxOf(x1, y1)];
+    return (h00 * (1 - fx) + h10 * fx) * (1 - fy) + (h01 * (1 - fx) + h11 * fx) * fy;
+  }
+
+  function bakeSmoothTerrain() {
+    const tw = terrainCanvas.width, th = terrainCanvas.height;
+    const img = terrainCtx.createImageData(tw, th);
+    const data = img.data;
+    const season = state.seasonIdx;
+
+    const PAL = {
+      deep:    [30, 114, 164],
+      midSea:  [46, 152, 198],
+      shallow: [96, 198, 218],
+      foam:    [226, 248, 252],
+      sand:    season === 3 ? [224, 232, 235] : [246, 224, 168],
+      grass1:  season === 0 ? [126, 204, 102] : season === 1 ? [110, 192, 92] : season === 2 ? [174, 186, 86] : [214, 232, 236],
+      grass2:  season === 0 ? [100, 182, 86]  : season === 1 ? [86, 170, 76]  : season === 2 ? [154, 162, 72] : [196, 218, 226],
+      hill:    season === 3 ? [176, 198, 210] : [142, 174, 104],
+      mount:   [138, 148, 162],
+      snow:    [245, 250, 255]
+    };
+
+    state.coastFoam = [];
+
+    for (let py = 0; py < th; py++) {
+      const gyF = (py / th) * (GRID_H - 1);
+      for (let px = 0; px < tw; px++) {
+        const gxF = (px / tw) * (GRID_W - 1);
+        const h = sampleElevation(gxF, gyF);
+
+        let col = PAL.deep;
+        if (h < 0.24) col = PAL.deep;
+        else if (h < 0.335) col = PAL.midSea;
+        else if (h < 0.386) col = PAL.shallow;
+        else if (h < 0.398) col = PAL.foam;
+        else if (h < 0.438) col = PAL.sand;
+        else if (h < 0.56) col = PAL.grass1;
+        else if (h < 0.68) col = PAL.grass2;
+        else if (h < 0.785) col = PAL.hill;
+        else if (h < 0.875) col = PAL.mount;
+        else col = PAL.snow;
+
+        const shade = ((px * 13 + py * 29) % 13 === 0 && h > 0.44 && h < 0.78) ? 6 : 0;
+        const pIdx = (py * tw + px) * 4;
+        data[pIdx]     = clamp(col[0] + shade, 0, 255);
+        data[pIdx + 1] = clamp(col[1] + shade, 0, 255);
+        data[pIdx + 2] = clamp(col[2] + shade, 0, 255);
+        data[pIdx + 3] = 255;
+
+        if (h >= 0.384 && h <= 0.394 && (px + py) % 14 === 0) {
+          state.coastFoam.push({
+            x: (px / tw) * WORLD_W, y: (py / th) * WORLD_H, phase: px * 0.3 + py * 0.5
+          });
+        }
+      }
+    }
+    terrainCtx.putImageData(img, 0, 0);
+    state.terrainDirty = false;
+  }
+
+  function findRandomLandPos() {
+    for (let tries = 0; tries < 250; tries++) {
+      const gx = 5 + Math.floor(Math.random() * (GRID_W - 10));
+      const gy = 5 + Math.floor(Math.random() * (GRID_H - 10));
+      const t = state.tiles[idxOf(gx, gy)];
+      if (t === T.GRASS || t === T.FOREST || t === T.SAND) return { x: (gx + 0.5) * TILE, y: (gy + 0.5) * TILE };
+    }
+    return null;
+  }
+
+  function findRandomWaterPos() {
+    for (let tries = 0; tries < 200; tries++) {
+      const gx = 4 + Math.floor(Math.random() * (GRID_W - 8));
+      const gy = 4 + Math.floor(Math.random() * (GRID_H - 8));
+      if (state.tiles[idxOf(gx, gy)] === T.DEEP_WATER) return { x: (gx + 0.5) * TILE, y: (gy + 0.5) * TILE };
+    }
+    return null;
+  }
+
+  function findGoodTribeSpots(count) {
+    const spots = [];
+    for (let tries = 0; tries < 1800 && spots.length < count; tries++) {
+      const gx = 12 + Math.floor(Math.random() * (GRID_W - 24));
+      const gy = 12 + Math.floor(Math.random() * (GRID_H - 24));
+      const t = state.tiles[idxOf(gx, gy)];
+      if (t !== T.GRASS && t !== T.FOREST) continue;
+      const wx = (gx + 0.5) * TILE, wy = (gy + 0.5) * TILE;
+      let land = 0;
+      for (let dy = -3; dy <= 3; dy++) {
+        for (let dx = -3; dx <= 3; dx++) {
+          if (inBounds(gx + dx, gy + dy) && isWalkable(state.tiles[idxOf(gx + dx, gy + dy)])) land++;
+        }
+      }
+      if (land < 42) continue;
+      if (spots.some(s => dist(s.x, s.y, wx, wy) < TILE * 34)) continue;
+      spots.push({ x: wx, y: wy });
+    }
+    if (spots.length === 0) spots.push(findRandomLandPos() || { x: WORLD_W / 2, y: WORLD_H / 2 });
+    return spots;
+  }
+
+  // =========================================================
+  // 6. 实体创建与空间区块维护
+  // =========================================================
+  function createTribe(x, y, idxOverride = null) {
+    const idx = idxOverride !== null ? idxOverride : state.tribes.length;
+    const tribe = {
+      id: state.nextId++,
+      name: TRIBE_NAMES[idx % TRIBE_NAMES.length] + (idx >= TRIBE_NAMES.length ? `·${idx - TRIBE_NAMES.length + 2}` : ''),
+      color: TRIBE_COLORS[idx % TRIBE_COLORS.length],
+      x, y,
+      food: 180, wood: 140, stone: 80, gold: 50,
+      tech: 12, faith: 25, eraIdx: 0,
+      chiefId: null,
+      relations: {},
+      foundedYear: state.year
+    };
+    state.tribes.forEach(other => {
+      const rel = Math.floor(randRange(25, 65));
+      tribe.relations[other.id] = rel;
+      other.relations[tribe.id] = rel;
+    });
+    state.tribes.push(tribe);
+    state.tribeMap.set(tribe.id, tribe);
+    state.tribePopCounts.set(tribe.id, 0);
+    return tribe;
+  }
+
+  function createBuilding(type, x, y, tribeId) {
+    const b = { id: state.nextId++, type, x, y, tribeId, createdYear: state.year };
+    state.buildings.push(b);
+    state.buildingChunks[chunkIdxOf(x, y)].push(b);
+    const gx = Math.floor(x / TILE), gy = Math.floor(y / TILE);
+    if (inBounds(gx, gy)) {
+      const i = idxOf(gx, gy);
+      state.trees[i] = 0; state.flowers[i] = 0;
+    }
+    return b;
+  }
+
+  function createHuman(x, y, tribeId, opts = {}) {
+    const gender = opts.gender || (Math.random() < 0.5 ? 'M' : 'F');
+    const surname = opts.surname || pick(SURNAMES);
+    const given = gender === 'M' ? pick(GIVEN_M) : pick(GIVEN_F);
+    const t1 = opts.trait1 || pick(TRAITS);
+    let t2 = pick(TRAITS);
+    while (t2.id === t1.id) t2 = pick(TRAITS);
+
+    const h = {
+      id: state.nextId++,
+      name: surname + given,
+      surname, gender,
+      age: opts.age !== undefined ? opts.age : 0,
+      maxAge: randRange(72, 96) + (t1.id === 'calm' || t2.id === 'calm' ? 12 : 0),
+      tribeId,
+      role: opts.role || pick(['forager', 'farmer', 'farmer', 'builder', 'miner', 'scholar', 'bard', 'guard', 'merchant']),
+      traits: [t1, t2],
+      skin: opts.skin || pick(SKIN_TONES),
+      hairColor: opts.hairColor || pick(HAIR_COLORS),
+      hairStyle: opts.hairStyle || (gender === 'F' ? pick(['bob', 'pigtails', 'bun', 'long']) : pick(['short', 'spiky', 'bob'])),
+      facing: 1,
+      blinkTimer: randRange(1, 4),
+
+      x, y, targetX: x, targetY: y,
+      chunkIdx: chunkIdxOf(x, y),
+      hunger: randRange(75, 100),
+      energy: randRange(75, 100),
+      health: 100,
+      mood: randRange(72, 96),
+      faith: (t1.id === 'devout' || t2.id === 'devout') ? 78 : randRange(25, 55),
+      blessed: false,
+
+      partnerId: null,
+      parentIds: opts.parentIds || [],
+      childrenIds: [],
+      friendsCount: 0,
+
+      state: 'idle',
+      stateTimer: randRange(0.5, 4),
+      thought: '感受着清甜的微风~',
+      bubble: '',
+      bubbleText: '',
+      bubbleTimer: 0,
+      chatCooldown: randRange(2, 10),
+      loveCooldown: 0,
+      tradeTargetTribeId: null,
+      biography: [`第${state.year}年·${SEASONS[state.seasonIdx].name}：${opts.birthNote || '降生在这片辽阔的绘本大陆。'}`]
+    };
+    state.humans.push(h);
+    state.humanChunks[h.chunkIdx].push(h);
+    state.tribePopCounts.set(tribeId, (state.tribePopCounts.get(tribeId) || 0) + 1);
+    return h;
+  }
+
+  function createAnimal(kind, x, y) {
+    state.animals.push({ id: state.nextId++, kind, x, y, tx: x, ty: y, facing: 1, timer: randRange(1, 4) });
+  }
+
+  function rebuildChunks() {
+    state.humanChunks.forEach(c => c.length = 0);
+    state.tribePopCounts.clear();
+    for (let i = 0; i < state.humans.length; i++) {
+      const h = state.humans[i];
+      h.chunkIdx = chunkIdxOf(h.x, h.y);
+      state.humanChunks[h.chunkIdx].push(h);
+      state.tribePopCounts.set(h.tribeId, (state.tribePopCounts.get(h.tribeId) || 0) + 1);
+    }
+    state.buildingChunks.forEach(c => c.length = 0);
+    for (let i = 0; i < state.buildings.length; i++) {
+      const b = state.buildings[i];
+      state.buildingChunks[chunkIdxOf(b.x, b.y)].push(b);
+    }
+  }
+
+  function initWeatherParticles() {
+    state.weatherDrops = [];
+    for (let i = 0; i < 120; i++) {
+      state.weatherDrops.push({ x: Math.random(), y: Math.random(), speed: randRange(0.4, 1.1), len: randRange(8, 16) });
+    }
+  }
+
+  // =========================================================
+  // 7. 粒子、烟花与气泡
+  // =========================================================
+  function spawnParticles(x, y, color, count = 12, speed = 45, life = 0.9, size = 3.5, gravity = 30) {
+    if (state.particles.length > 450) return;
+    for (let i = 0; i < count; i++) {
+      const ang = Math.random() * Math.PI * 2;
+      const sp = randRange(speed * 0.3, speed);
+      state.particles.push({
+        x, y, vx: Math.cos(ang) * sp, vy: Math.sin(ang) * sp - randRange(6, 24),
+        color, life, maxLife: life, size: randRange(size * 0.65, size * 1.25), gravity
+      });
+    }
+  }
+
+  function spawnFireworks(x, y) {
+    const colors = ['#f43f5e', '#fbbf24', '#38bdf8', '#a78bfa', '#34d399'];
+    for (let k = 0; k < 3; k++) {
+      spawnParticles(x + randRange(-65, 65), y + randRange(-65, 25), pick(colors), 16, 80, 1.1, 3.8, 22);
+    }
+  }
+
+  function spawnFloatingText(x, y, text, color = '#fef08a') {
+    if (state.floatingTexts.length > 40) state.floatingTexts.shift();
+    state.floatingTexts.push({ x, y, text, color, life: 1.9, maxLife: 1.9 });
+  }
+
+  function addBio(human, text) {
+    human.biography.unshift(`第${state.year}年·${SEASONS[state.seasonIdx].name}：${text}`);
+    if (human.biography.length > 24) human.biography.pop();
+  }
+
+  function setBubble(human, icon, text = '', dur = 3.0) {
+    human.bubble = icon;
+    human.bubbleText = text;
+    human.bubbleTimer = dur;
+  }
+
+  // =========================================================
+  // 8. 高性能万人模拟循环（分帧 AI + 空间分桶）
+  // =========================================================
+  function updateSimulation(dt) {
+    if (state.paused) return;
+    state.frameCount++;
+    const simDt = dt * state.speed;
+    state.timeTicks += simDt;
+
+    // 昼夜与四季
+    const prevSeason = state.seasonIdx;
+    state.dayTime = (state.dayTime + simDt * 0.024) % 1;
+    const totalSeasons = Math.floor(state.timeTicks / 40);
+    state.seasonIdx = totalSeasons % 4;
+    state.year = Math.floor(totalSeasons / 4) + 1;
+
+    if (state.seasonIdx !== prevSeason) {
+      state.terrainDirty = true;
+      if (state.seasonIdx === 3 && Math.random() < 0.65) state.weatherIdx = 3;
+      else if (state.seasonIdx === 0 && Math.random() < 0.4) state.weatherIdx = 1;
+      else if (Math.random() < 0.6) state.weatherIdx = 0;
+      if (state.seasonIdx === 0) {
+        addChronicle(`第 ${state.year} 年春回大地，万里原野百花齐放。`, 'world', null, '🌸');
+      } else if (state.seasonIdx === 2 && state.tribes.length > 0) {
+        const ft = pick(state.tribes);
+        spawnFireworks(ft.x, ft.y);
+        addChronicle(`${ft.name}举办了盛大的秋日丰收节，全城烟花璀璨！`, 'world', { x: ft.x, y: ft.y, tribeId: ft.id }, '🎆');
+      }
+    }
+
+    // 天气轮转
+    state.weatherTimer -= simDt;
+    if (state.weatherTimer <= 0) {
+      state.weatherTimer = randRange(36, 70);
+      const r = Math.random();
+      if (state.seasonIdx === 3) state.weatherIdx = r < 0.55 ? 3 : r < 0.85 ? 0 : 4;
+      else state.weatherIdx = r < 0.6 ? 0 : r < 0.84 ? 1 : r < 0.93 ? 2 : 4;
+      if (state.weatherIdx === 4) {
+        addChronicle('璀璨的流星雨划过苍穹，各地万民仰望星空许愿！', 'world', null, '🌠');
+      }
+    }
+
+    // 视口内建筑烟囱炊烟
+    if (Math.random() < simDt * 4.5 && state.buildings.length > 0) {
+      const b = pick(state.buildings);
+      if (b && (b.type === 'house' || b.type === 'tavern' || b.type === 'workshop' || b.type === 'campfire')) {
+        if (Math.abs(b.x - camera.x) < 1200 && Math.abs(b.y - camera.y) < 900) {
+          state.particles.push({
+            x: b.x + (b.type === 'campfire' ? 0 : 7),
+            y: b.y - (b.type === 'campfire' ? 4 : 16),
+            vx: randRange(4, 10), vy: randRange(-14, -22),
+            color: 'rgba(255,255,255,0.62)', life: 1.4, maxLife: 1.4,
+            size: randRange(3, 5.5), gravity: -4
+          });
+        }
+      }
+    }
+
+    // 仅更新活跃火焰集合（O(activeFires)）
+    const isWet = state.weatherIdx === 1 || state.weatherIdx === 2 || state.weatherIdx === 3;
+    for (const fi of state.activeFireIndices) {
+      state.fires[fi] -= simDt * (isWet ? 0.6 : 0.16);
+      if (state.fires[fi] <= 0) {
+        state.fires[fi] = 0;
+        state.activeFireIndices.delete(fi);
+      } else if (Math.random() < simDt * 0.7) {
+        const gx = fi % GRID_W, gy = Math.floor(fi / GRID_W);
+        spawnParticles((gx + 0.5) * TILE, (gy + 0.5) * TILE, '#fb923c', 1, 18, 0.5, 3, -15);
+        if (state.trees[fi] > 0 && Math.random() < 0.08) state.trees[fi] = 0;
+      }
+    }
+
+    // 自然生态萌发
+    if (Math.random() < simDt * 1.5) {
+      const gx = Math.floor(Math.random() * GRID_W), gy = Math.floor(Math.random() * GRID_H);
+      const i = idxOf(gx, gy);
+      if ((state.tiles[i] === T.FOREST || state.tiles[i] === T.GRASS) && state.trees[i] === 0 && state.fires[i] === 0) {
+        if (Math.random() < 0.45) state.flowers[i] = 1 + Math.floor(Math.random() * 4);
+        else state.trees[i] = Math.random() < 0.2 ? 3 : Math.random() < 0.5 ? 2 : 1;
+      }
+    }
+
+    updateTribes(simDt);
+    updateHumans(simDt);
+    updateAnimals(simDt);
+    updateBoatsCloudsBirds(simDt);
+    updateEffects(dt);
+
+    state.popSampleTimer += simDt;
+    if (state.popSampleTimer >= 10) {
+      state.popSampleTimer = 0;
+      state.popHistory.push(state.humans.length);
+      if (state.popHistory.length > 36) state.popHistory.shift();
+    }
+
+    if (state.followSelected && state.selectedHumanId) {
+      const h = state.humans.find(x => x.id === state.selectedHumanId);
+      if (h) {
+        camera.x += (h.x - camera.x) * Math.min(1, dt * 6);
+        camera.y += (h.y - camera.y) * Math.min(1, dt * 6);
+      } else {
+        state.followSelected = false;
+      }
+    }
+
+    if (state.terrainDirty) bakeSmoothTerrain();
+  }
+
+  function updateTribes(simDt) {
+    if (state.frameCount % 6 !== 0) return;
+    const stepDt = simDt * 6;
+
+    state.tribes.forEach(tribe => {
+      const pop = state.tribePopCounts.get(tribe.id) || 0;
+      if (pop === 0) return;
+
+      // 时代晋升
+      let nextEra = tribe.eraIdx;
+      for (let e = ERAS.length - 1; e >= 0; e--) {
+        if (tribe.tech >= ERAS[e].minTech) { nextEra = e; break; }
+      }
+      if (nextEra > tribe.eraIdx) {
+        tribe.eraIdx = nextEra;
+        addChronicle(`${tribe.name}文明大兴，正式迈入「${ERAS[nextEra].name}」！`, 'world', { x: tribe.x, y: tribe.y, tribeId: tribe.id }, ERAS[nextEra].icon);
+        spawnFireworks(tribe.x, tribe.y);
+      }
+
+      // 城邦自动扩建（控制总建筑数上限 420 座以保流畅）
+      if (state.buildings.length < 420 && Math.random() < stepDt * 0.28) {
+        const blds = state.buildings.filter(b => b.tribeId === tribe.id);
+        const houses = blds.filter(b => b.type === 'house').length;
+        const maxR = Math.min(340, 120 + Math.sqrt(pop) * 22);
+
+        if (pop >= 80 && !blds.some(b => b.type === 'castle') && tribe.stone >= 50) {
+          const spot = findNearbyBuildSpot(tribe.x, tribe.y, 130);
+          if (spot) {
+            tribe.stone -= 50;
+            createBuilding('castle', spot.x, spot.y, tribe.id);
+            addChronicle(`${tribe.name}人口兴旺，拔地而起一座宏伟的石砌城堡！`, 'world', { x: spot.x, y: spot.y, tribeId: tribe.id }, '🏰');
+          }
+        } else if (tribe.wood >= 24 && houses < Math.min(36, Math.ceil(pop / 12) + 3)) {
+          const spot = findNearbyBuildSpot(tribe.x, tribe.y, maxR);
+          if (spot) {
+            tribe.wood -= 24;
+            createBuilding('house', spot.x, spot.y, tribe.id);
+          }
+        } else if (tribe.stone >= 40 && tribe.faith >= 35 && !blds.some(b => b.type === 'temple')) {
+          const spot = findNearbyBuildSpot(tribe.x, tribe.y, maxR * 0.85);
+          if (spot) {
+            tribe.stone -= 40;
+            createBuilding('temple', spot.x, spot.y, tribe.id);
+            addChronicle(`${tribe.name}落成了璀璨的星光神庙！`, 'world', { x: spot.x, y: spot.y, tribeId: tribe.id }, '🏛️');
+          }
+        } else if (tribe.wood >= 30 && tribe.stone >= 20 && !blds.some(b => b.type === 'workshop')) {
+          const spot = findNearbyBuildSpot(tribe.x, tribe.y, maxR * 0.9);
+          if (spot) { tribe.wood -= 30; tribe.stone -= 20; createBuilding('workshop', spot.x, spot.y, tribe.id); }
+        }
+      }
+    });
+  }
+
+  function findNearbyBuildSpot(cx, cy, radius) {
+    for (let tries = 0; tries < 22; tries++) {
+      const ang = Math.random() * Math.PI * 2;
+      const r = randRange(50, radius);
+      const x = clamp(cx + Math.cos(ang) * r, TILE * 3, WORLD_W - TILE * 3);
+      const y = clamp(cy + Math.sin(ang) * r, TILE * 3, WORLD_H - TILE * 3);
+      const gx = Math.floor(x / TILE), gy = Math.floor(y / TILE);
+      if (!inBounds(gx, gy)) continue;
+      const t = state.tiles[idxOf(gx, gy)];
+      if (t !== T.GRASS && t !== T.FOREST && t !== T.SAND) continue;
+      const ch = state.buildingChunks[chunkIdxOf(x, y)];
+      if (ch.some(b => dist(b.x, b.y, x, y) < 46)) continue;
+      return { x, y };
+    }
+    return null;
+  }
+
+  // 高性能万人更新引擎：位置每帧流畅更新，复杂 AI 分 8 帧轮询！
+  function updateHumans(simDt) {
+    const isNight = state.dayTime < 0.22 || state.dayTime > 0.80;
+    const slice = state.frameCount & 7; // 0..7
+    const aiDt = simDt * 8;
+    let needsCleanup = false;
+    const newBabies = [];
+
+    for (let i = 0; i < state.humans.length; i++) {
+      const h = state.humans[i];
+
+      // 1) 超轻量每帧移动 & 区块迁移
+      const dx = h.targetX - h.x;
+      const dy = h.targetY - h.y;
+      const d2 = dx * dx + dy * dy;
+      if (d2 > 12) {
+        const d = Math.sqrt(d2);
+        const speed = (h.blessed ? 38 : 26) * (h.state === 'flee' ? 1.5 : 1);
+        const nx = h.x + (dx / d) * speed * simDt;
+        const ny = h.y + (dy / d) * speed * simDt;
+        const ngx = Math.floor(nx / TILE), ngy = Math.floor(ny / TILE);
+        if (inBounds(ngx, ngy) && isWalkable(state.tiles[idxOf(ngx, ngy)])) {
+          h.x = nx; h.y = ny;
+          if (dx > 0.5) h.facing = 1; else if (dx < -0.5) h.facing = -1;
+          const nc = chunkIdxOf(nx, ny);
+          if (nc !== h.chunkIdx) {
+            const oldArr = state.humanChunks[h.chunkIdx];
+            const pos = oldArr.indexOf(h);
+            if (pos !== -1) { oldArr[pos] = oldArr[oldArr.length - 1]; oldArr.pop(); }
+            h.chunkIdx = nc;
+            state.humanChunks[nc].push(h);
+          }
+        } else {
+          h.targetX = h.x; h.targetY = h.y; h.stateTimer = 0;
+        }
+      }
+
+      if (h.bubbleTimer > 0) h.bubbleTimer -= simDt;
+
+      // 2) 分片 AI（每 8 帧执行一次，10,000 人也仅处理 ~1,250 个/帧，极速流畅！）
+      if ((i & 7) !== slice) continue;
+
+      const tribe = state.tribeMap.get(h.tribeId);
+      h.age += aiDt / 48;
+      h.hunger = clamp(h.hunger - aiDt * 0.30, 0, 100);
+      h.energy = clamp(h.energy - aiDt * (h.state === 'rest' ? -3.4 : 0.22), 0, 100);
+      h.blinkTimer -= aiDt;
+      if (h.blinkTimer < -0.2) h.blinkTimer = randRange(2.0, 5.0);
+      if (h.chatCooldown > 0) h.chatCooldown -= aiDt;
+      if (h.loveCooldown > 0) h.loveCooldown -= aiDt;
+
+      if (h.hunger < 38 && tribe && tribe.food >= 1) {
+        tribe.food -= 1;
+        h.hunger = clamp(h.hunger + 48, 0, 100);
+        h.mood = clamp(h.mood + 5, 0, 100);
+      } else if (h.hunger < 8) {
+        h.health -= aiDt * 1.1;
+      } else if (h.health < 100) {
+        h.health = clamp(h.health + aiDt * (h.blessed ? 1.8 : 0.45), 0, 100);
+      }
+
+      // 踩火检测
+      const cgx = Math.floor(h.x / TILE), cgy = Math.floor(h.y / TILE);
+      if (inBounds(cgx, cgy) && state.fires[idxOf(cgx, cgy)] > 0.2) {
+        h.health -= aiDt * 9;
+        h.state = 'flee';
+        setBubble(h, '🔥', '好烫！', 1.4);
+      }
+
+      if (h.health <= 0 || h.age >= h.maxAge) {
+        h._dead = true;
+        needsCleanup = true;
+        if (h.role === 'chief' || h.blessed) {
+          addChronicle(`${tribe ? tribe.name : ''}的 ${h.name} 走完了传奇一生。`, 'life', { x: h.x, y: h.y }, '🕯️');
+        }
+        continue;
+      }
+
+      h.stateTimer -= aiDt;
+      if (h.stateTimer <= 0) {
+        chooseHumanAction(h, tribe, isNight);
+      } else if (d2 <= 16) {
+        performActionTick(h, tribe, aiDt);
+      }
+
+      // 区块内高效社交、恋爱与繁衍（只查同区块，O(1) 复杂度！）
+      if (h.chatCooldown <= 0 && Math.random() < aiDt * 0.25) {
+        trySocializeFast(h, tribe, newBabies);
+      }
+    }
+
+    if (needsCleanup) {
+      state.humans = state.humans.filter(h => !h._dead);
+      rebuildChunks();
+      if (state.selectedHumanId && !state.humans.some(h => h.id === state.selectedHumanId)) {
+        state.selectedHumanId = null;
+        state.followSelected = false;
+      }
+    }
+
+    for (const b of newBabies) {
+      if (state.humans.length < MAX_HUMANS) {
+        const baby = createHuman(b.x, b.y, b.tribeId, b.opts);
+        b.p1.childrenIds.push(baby.id);
+        b.p2.childrenIds.push(baby.id);
+        setBubble(baby, '👶', '哇哇~', 3.2);
+      }
+    }
+  }
+
+  function chooseHumanAction(h, tribe, isNight) {
+    const homeX = tribe ? tribe.x : h.x;
+    const homeY = tribe ? tribe.y : h.y;
+    const pop = tribe ? (state.tribePopCounts.get(tribe.id) || 20) : 20;
+    const spread = Math.min(460, 120 + Math.sqrt(pop) * 26);
+
+    if (isNight || h.energy < 28) {
+      h.state = Math.random() < 0.65 ? 'rest' : 'dance';
+      h.stateTimer = randRange(6, 11);
+      h.targetX = clamp(homeX + randRange(-spread * 0.7, spread * 0.7), TILE * 3, WORLD_W - TILE * 3);
+      h.targetY = clamp(homeY + randRange(-spread * 0.7, spread * 0.7), TILE * 3, WORLD_H - TILE * 3);
+      h.thought = h.state === 'rest' ? '在温暖灯火旁安然小憩~' : '围着篝火欢唱民谣！';
+      if (Math.random() < 0.25) setBubble(h, h.state === 'rest' ? '💤' : '🎵', '', 2.5);
+      return;
+    }
+
+    if (h.role === 'merchant' && state.tribes.length > 1 && Math.random() < 0.4) {
+      const targetT = pick(state.tribes.filter(t => t.id !== h.tribeId));
+      if (targetT) {
+        h.state = 'trade'; h.tradeTargetTribeId = targetT.id;
+        h.stateTimer = randRange(16, 26);
+        h.targetX = targetT.x + randRange(-40, 40);
+        h.targetY = targetT.y + randRange(-40, 40);
+        h.thought = `背着特产前往 ${targetT.name} 经商！`;
+        setBubble(h, '🎒', `去${targetT.name}`, 3.0);
+        return;
+      }
+    }
+
+    const r = Math.random();
+    if (h.role === 'farmer' || (tribe && tribe.food < pop * 1.2 && r < 0.45)) {
+      h.state = 'farm'; h.stateTimer = randRange(6, 11);
+      h.targetX = clamp(homeX + randRange(-spread, spread), TILE * 3, WORLD_W - TILE * 3);
+      h.targetY = clamp(homeY + randRange(-spread, spread), TILE * 3, WORLD_H - TILE * 3);
+      h.thought = '在阳光麦田里辛勤耕作';
+    } else if (h.role === 'forager' || h.role === 'builder') {
+      h.state = 'forage'; h.stateTimer = randRange(6, 10);
+      h.targetX = clamp(homeX + randRange(-spread * 1.1, spread * 1.1), TILE * 3, WORLD_W - TILE * 3);
+      h.targetY = clamp(homeY + randRange(-spread * 1.1, spread * 1.1), TILE * 3, WORLD_H - TILE * 3);
+      h.thought = h.role === 'builder' ? '搬运圆木扩建城邦' : '在林间采摘野莓';
+    } else if (h.role === 'miner') {
+      h.state = 'mine'; h.stateTimer = randRange(6, 11);
+      h.targetX = clamp(homeX + randRange(-spread * 1.2, spread * 1.2), TILE * 3, WORLD_W - TILE * 3);
+      h.targetY = clamp(homeY + randRange(-spread * 1.2, spread * 1.2), TILE * 3, WORLD_H - TILE * 3);
+      h.thought = '叮叮当当开采矿石';
+    } else if (h.role === 'scholar') {
+      h.state = 'study'; h.stateTimer = randRange(6, 10);
+      h.targetX = clamp(homeX + randRange(-spread * 0.7, spread * 0.7), TILE * 3, WORLD_W - TILE * 3);
+      h.targetY = clamp(homeY + randRange(-spread * 0.7, spread * 0.7), TILE * 3, WORLD_H - TILE * 3);
+      h.thought = '记录星象与风向的奥秘';
+    } else {
+      h.state = 'move'; h.stateTimer = randRange(5, 10);
+      const wDist = h.traits.some(t => t.id === 'wanderer') ? spread * 1.6 : spread;
+      h.targetX = clamp(homeX + randRange(-wDist, wDist), TILE * 3, WORLD_W - TILE * 3);
+      h.targetY = clamp(homeY + randRange(-wDist, wDist), TILE * 3, WORLD_H - TILE * 3);
+      h.thought = pick(SPEECH_LINES);
+      if (Math.random() < 0.14) setBubble(h, '', h.thought, 2.8);
+    }
+  }
+
+  function performActionTick(h, tribe, aiDt) {
+    if (!tribe) return;
+    const eff = h.blessed ? 1.4 : 1;
+    if (h.state === 'trade' && h.tradeTargetTribeId) {
+      const targetT = state.tribeMap.get(h.tradeTargetTribeId);
+      if (targetT) {
+        tribe.gold += 15; targetT.gold += 15; tribe.food += 12; targetT.wood += 10;
+        addBio(h, `成功抵达 ${targetT.name} 完成跨国贸易！`);
+        setBubble(h, '💰', '交易成功！', 2.8);
+      }
+      h.tradeTargetTribeId = null; h.stateTimer = 0; return;
+    }
+    if (h.state === 'farm') {
+      const gx = Math.floor(h.x / TILE), gy = Math.floor(h.y / TILE);
+      if (inBounds(gx, gy) && state.tiles[idxOf(gx, gy)] === T.GRASS && Math.random() < 0.04) {
+        state.tiles[idxOf(gx, gy)] = T.FARM; state.flowers[idxOf(gx, gy)] = 0;
+      }
+      tribe.food += aiDt * 0.65 * SEASONS[state.seasonIdx].cropRate * eff;
+    } else if (h.state === 'forage') {
+      tribe.wood += aiDt * 0.42 * eff;
+      tribe.food += aiDt * 0.35 * eff;
+    } else if (h.state === 'mine') {
+      tribe.stone += aiDt * 0.38 * eff; tribe.gold += aiDt * 0.12 * eff;
+    } else if (h.state === 'study') {
+      tribe.tech += aiDt * 0.18 * eff;
+    } else if (h.state === 'dance') {
+      h.mood = clamp(h.mood + aiDt * 1.8, 0, 100);
+    }
+  }
+
+  function trySocializeFast(h, tribe, newBabies) {
+    const chunk = state.humanChunks[h.chunkIdx];
+    if (chunk.length < 2) return;
+    // 在同区块里随机采样最多 6 个邻居，保证 O(1) 极致性能
+    let other = null;
+    for (let k = 0; k < 6; k++) {
+      const cand = chunk[Math.floor(Math.random() * chunk.length)];
+      if (cand !== h && !cand._dead && dist(h.x, h.y, cand.x, cand.y) < 42) { other = cand; break; }
+    }
+    if (!other) return;
+
+    h.chatCooldown = randRange(10, 22);
+    other.chatCooldown = randRange(10, 22);
+
+    // 恋爱结婚
+    if (!h.partnerId && !other.partnerId && h.age >= 18 && other.age >= 18 && h.age < 58 && h.tribeId === other.tribeId && Math.random() < 0.16) {
+      h.partnerId = other.id; other.partnerId = h.id;
+      h.mood = 100; other.mood = 100;
+      setBubble(h, '❤️', '我们结婚吧！', 3.4);
+      setBubble(other, '❤️', '好呀！', 3.4);
+      addBio(h, `与 ${other.name} 喜结连理！`);
+      addBio(other, `与 ${h.name} 喜结连理！`);
+      if (Math.random() < 0.15 || state.humans.length < 700) {
+        addChronicle(`${h.name} 与 ${other.name} 在${tribe ? tribe.name : '原野'}举办了温馨婚礼！`, 'life', { x: h.x, y: h.y, humanId: h.id }, '💍');
+      }
+      return;
+    }
+
+    // 繁衍新生儿（支持人口自然增长到上万人！）
+    if (h.partnerId === other.id && h.loveCooldown <= 0 && state.humans.length + newBabies.length < MAX_HUMANS && tribe && tribe.food > 25 && h.age < 50) {
+      if (Math.random() < 0.35) {
+        h.loveCooldown = 40; other.loveCooldown = 40;
+        tribe.food = Math.max(0, tribe.food - 6);
+        newBabies.push({
+          x: h.x + randRange(-8, 8), y: h.y + randRange(-8, 8), tribeId: h.tribeId, p1: h, p2: other,
+          opts: {
+            age: 0, surname: Math.random() < 0.5 ? h.surname : other.surname,
+            hairColor: Math.random() < 0.5 ? h.hairColor : other.hairColor,
+            skin: Math.random() < 0.5 ? h.skin : other.skin,
+            parentIds: [h.id, other.id],
+            birthNote: `作为 ${h.name} 与 ${other.name} 的孩子降临人世。`
+          }
+        });
+        return;
+      }
+    }
+
+    // 日常畅聊
+    h.friendsCount++; other.friendsCount++;
+    h.mood = clamp(h.mood + 5, 0, 100);
+    const line = pick(SPEECH_LINES);
+    h.thought = `和 ${other.name} 聊着天：“${line}”`;
+    if (Math.random() < 0.35) setBubble(h, '💬', line, 2.5);
+  }
+
+  function updateAnimals(simDt) {
+    for (let i = 0; i < state.animals.length; i++) {
+      const a = state.animals[i];
+      a.timer -= simDt;
+      if (a.timer <= 0) {
+        a.timer = randRange(3, 7);
+        a.tx = clamp(a.x + randRange(-140, 140), TILE * 3, WORLD_W - TILE * 3);
+        a.ty = clamp(a.y + randRange(-140, 140), TILE * 3, WORLD_H - TILE * 3);
+      }
+      const dx = a.tx - a.x, dy = a.ty - a.y, d = Math.hypot(dx, dy);
+      if (d > 2) {
+        if (Math.abs(dx) > 1) a.facing = dx > 0 ? 1 : -1;
+        const sp = a.kind === 'wolf' ? 30 : 17;
+        const nx = a.x + (dx / d) * sp * simDt, ny = a.y + (dy / d) * sp * simDt;
+        const gx = Math.floor(nx / TILE), gy = Math.floor(ny / TILE);
+        if (inBounds(gx, gy) && isWalkable(state.tiles[idxOf(gx, gy)])) { a.x = nx; a.y = ny; }
+        else a.timer = 0.1;
+      }
+    }
+  }
+
+  function updateBoatsCloudsBirds(simDt) {
+    state.boats.forEach(boat => {
+      boat.turnTimer -= simDt;
+      if (boat.turnTimer <= 0) { boat.turnTimer = randRange(4, 9); boat.angle += randRange(-1.1, 1.1); }
+      const nx = boat.x + Math.cos(boat.angle) * boat.speed * simDt;
+      const ny = boat.y + Math.sin(boat.angle) * boat.speed * simDt;
+      const gx = Math.floor(nx / TILE), gy = Math.floor(ny / TILE);
+      if (inBounds(gx, gy) && (state.tiles[idxOf(gx, gy)] === T.DEEP_WATER || state.tiles[idxOf(gx, gy)] === T.SHALLOW_WATER)) {
+        boat.x = nx; boat.y = ny;
+      } else {
+        boat.angle += Math.PI * 0.75 + randRange(-0.3, 0.3);
+      }
+    });
+    state.clouds.forEach(c => {
+      c.x += c.speed * simDt;
+      if (c.x > WORLD_W + 240) { c.x = -240; c.y = Math.random() * WORLD_H; }
+    });
+    state.birds.forEach(b => {
+      b.flap += simDt * 9;
+      b.ang += Math.sin(state.timeTicks * 0.5 + b.flap * 0.05) * simDt * 0.4;
+      b.x = (b.x + Math.cos(b.ang) * b.speed * simDt + WORLD_W) % WORLD_W;
+      b.y = (b.y + Math.sin(b.ang) * b.speed * simDt + WORLD_H) % WORLD_H;
+    });
+  }
+
+  function updateEffects(dt) {
+    for (let i = state.particles.length - 1; i >= 0; i--) {
+      const p = state.particles[i];
+      p.life -= dt; p.x += p.vx * dt; p.y += p.vy * dt; p.vy += (p.gravity !== undefined ? p.gravity : 28) * dt;
+      if (p.life <= 0) state.particles.splice(i, 1);
+    }
+    for (let i = state.floatingTexts.length - 1; i >= 0; i--) {
+      const f = state.floatingTexts[i];
+      f.life -= dt; f.y -= 20 * dt;
+      if (f.life <= 0) state.floatingTexts.splice(i, 1);
+    }
+    for (let i = state.lightnings.length - 1; i >= 0; i--) {
+      state.lightnings[i].life -= dt;
+      if (state.lightnings[i].life <= 0) state.lightnings.splice(i, 1);
+    }
+    for (let i = state.meteors.length - 1; i >= 0; i--) {
+      const m = state.meteors[i];
+      m.progress += dt * 1.9;
+      if (m.progress >= 1) { explodeMeteor(m.tx, m.ty); state.meteors.splice(i, 1); }
+    }
+    if (state.shakeTime > 0) state.shakeTime = Math.max(0, state.shakeTime - dt);
+  }
+
+  // =========================================================
+  // 9. 上帝权柄（含 +500人 创世洪流，轻松达成上万人盛景！）
+  // =========================================================
+  function getHumansInRadius(wx, wy, rad) {
+    const res = [];
+    const cMinX = clamp(Math.floor((wx - rad) / CHUNK_SIZE), 0, CHUNK_COLS - 1);
+    const cMaxX = clamp(Math.floor((wx + rad) / CHUNK_SIZE), 0, CHUNK_COLS - 1);
+    const cMinY = clamp(Math.floor((wy - rad) / CHUNK_SIZE), 0, CHUNK_ROWS - 1);
+    const cMaxY = clamp(Math.floor((wy + rad) / CHUNK_SIZE), 0, CHUNK_ROWS - 1);
+    const r2 = rad * rad;
+    for (let cy = cMinY; cy <= cMaxY; cy++) {
+      for (let cx = cMinX; cx <= cMaxX; cx++) {
+        const arr = state.humanChunks[cy * CHUNK_COLS + cx];
+        for (let i = 0; i < arr.length; i++) {
+          const h = arr[i];
+          const dx = h.x - wx, dy = h.y - wy;
+          if (dx * dx + dy * dy <= r2) res.push(h);
+        }
+      }
+    }
+    return res;
+  }
+
+  function applyGodPower(wx, wy, isDragPaint = false) {
+    const tool = state.activeTool;
+    const gx = Math.floor(wx / TILE), gy = Math.floor(wy / TILE);
+    if (!inBounds(gx, gy)) return;
+
+    if (tool === 'inspect') {
+      if (isDragPaint) return;
+      const nearby = getHumansInRadius(wx, wy, 30 / camera.zoom);
+      let bestH = null, bestD = Infinity;
+      for (const h of nearby) {
+        const d = dist(wx, wy, h.x, h.y);
+        if (d < bestD) { bestD = d; bestH = h; }
+      }
+      if (bestH) {
+        state.selectedHumanId = bestH.id; state.selectedTribeId = null;
+        SoundFX.play('click'); renderInspector(); return;
+      }
+      let bestB = null, bestBD = 40 / camera.zoom;
+      const bChunk = state.buildingChunks[chunkIdxOf(wx, wy)];
+      for (const b of bChunk) {
+        const d = dist(wx, wy, b.x, b.y);
+        if (d < bestBD) { bestBD = d; bestB = b; }
+      }
+      if (bestB) {
+        state.selectedTribeId = bestB.tribeId; state.selectedHumanId = null; state.followSelected = false;
+        SoundFX.play('click'); renderInspector(); return;
+      }
+      state.selectedHumanId = null; state.selectedTribeId = null; state.followSelected = false;
+      renderInspector(); return;
+    }
+
+    if (tool === 'spawn_human' || tool === 'spawn_crowd') {
+      if (!isWalkable(state.tiles[idxOf(gx, gy)])) { if (!isDragPaint) showToast('请在陆地上降下凡人哦！'); return; }
+      if (state.humans.length >= MAX_HUMANS) { if (!isDragPaint) showToast(`已达世界承载巅峰 (${MAX_HUMANS.toLocaleString()} 人)！`); return; }
+
+      let nearTribe = null, minTD = 420;
+      for (const t of state.tribes) {
+        const d = dist(wx, wy, t.x, t.y);
+        if (d < minTD) { minTD = d; nearTribe = t; }
+      }
+      if (!nearTribe) {
+        nearTribe = createTribe(wx, wy);
+        buildStarterSettlement(nearTribe);
+        addChronicle(`神明在新大陆播撒星火，全新的「${nearTribe.name}」拔地而起！`, 'divine', { x: wx, y: wy, tribeId: nearTribe.id }, '🔥');
+      }
+
+      const batch = tool === 'spawn_crowd' ? Math.min(500, MAX_HUMANS - state.humans.length) : (isDragPaint ? 3 : 5);
+      const spreadR = tool === 'spawn_crowd' ? 240 : 35;
+      let spawned = 0;
+      for (let k = 0; k < batch; k++) {
+        const ang = Math.random() * Math.PI * 2;
+        const r = Math.sqrt(Math.random()) * spreadR;
+        const sx = clamp(wx + Math.cos(ang) * r, TILE * 3, WORLD_W - TILE * 3);
+        const sy = clamp(wy + Math.sin(ang) * r, TILE * 3, WORLD_H - TILE * 3);
+        const sgx = Math.floor(sx / TILE), sgy = Math.floor(sy / TILE);
+        if (inBounds(sgx, sgy) && isWalkable(state.tiles[idxOf(sgx, sgy)])) {
+          createHuman(sx, sy, nearTribe.id, { age: randRange(16, 38), birthNote: '随创世洪流降临人世！' });
+          spawned++;
+        }
+      }
+      SoundFX.play(tool === 'spawn_crowd' ? 'bless' : 'spawn');
+      spawnParticles(wx, wy, '#fde047', tool === 'spawn_crowd' ? 35 : 12, 65, 1.0, 3.8);
+      if (tool === 'spawn_crowd') {
+        showToast(`👥 创世洪流降临！+${spawned} 位新居民加入 ${nearTribe.name}（总计 ${state.humans.length.toLocaleString()} 人）`);
+        addChronicle(`创世光柱落下，${spawned} 位新民涌入 ${nearTribe.name}，城邦一片沸腾！`, 'divine', { x: wx, y: wy, tribeId: nearTribe.id }, '👥');
+      } else {
+        spawnFloatingText(wx, wy - 18, `+${spawned} 位居民`, '#fef08a');
+      }
+      updateHUD();
+      return;
+    }
+
+    if (tool === 'spawn_animal') {
+      if (!isWalkable(state.tiles[idxOf(gx, gy)])) return;
+      if (state.animals.length < 260) {
+        createAnimal(pick(['deer', 'deer', 'sheep', 'sheep', 'wolf']), wx, wy);
+        SoundFX.play('spawn');
+        spawnParticles(wx, wy, '#86efac', 10, 34, 0.8, 3);
+      }
+      return;
+    }
+
+    if (tool === 'forest' || tool === 'flower') {
+      let changed = false;
+      for (let dy = -3; dy <= 3; dy++) {
+        for (let dx = -3; dx <= 3; dx++) {
+          if (dx * dx + dy * dy > 10) continue;
+          const nx = gx + dx, ny = gy + dy;
+          if (!inBounds(nx, ny)) continue;
+          const i = idxOf(nx, ny);
+          if (state.tiles[i] === T.GRASS || state.tiles[i] === T.SAND || state.tiles[i] === T.FOREST) {
+            if (tool === 'forest') {
+              state.tiles[i] = T.FOREST;
+              state.trees[i] = Math.random() < 0.25 ? 3 : Math.random() < 0.6 ? 1 : 2;
+            } else {
+              state.flowers[i] = 1 + Math.floor(Math.random() * 4);
+            }
+            state.fires[i] = 0; state.activeFireIndices.delete(i);
+            changed = true;
+          }
+        }
+      }
+      if (changed) {
+        SoundFX.play('terraform');
+        spawnParticles(wx, wy, tool === 'forest' ? '#4ade80' : '#f472b6', 12, 42, 0.8, 3.2);
+      }
+      return;
+    }
+
+    if (tool === 'raise' || tool === 'water') {
+      const delta = tool === 'raise' ? 0.13 : -0.14;
+      for (let dy = -3; dy <= 3; dy++) {
+        for (let dx = -3; dx <= 3; dx++) {
+          const d2 = dx * dx + dy * dy;
+          if (d2 > 10) continue;
+          const nx = gx + dx, ny = gy + dy;
+          if (!inBounds(nx, ny)) continue;
+          const i = idxOf(nx, ny);
+          state.elevation[i] = clamp(state.elevation[i] + delta * (1 - d2 / 11), 0.05, 0.96);
+          classifyTile(i, state.elevation[i], 0.5);
+          state.fires[i] = 0; state.activeFireIndices.delete(i);
+        }
+      }
+      state.terrainDirty = true;
+      SoundFX.play('terraform');
+      spawnParticles(wx, wy, tool === 'raise' ? '#fde68a' : '#38bdf8', 10, 36, 0.7, 3);
+      return;
+    }
+
+    if (tool === 'bless') {
+      if (isDragPaint) return;
+      SoundFX.play('bless');
+      spawnParticles(wx, wy, '#fde047', 30, 76, 1.3, 4);
+      const targets = getHumansInRadius(wx, wy, 180);
+      targets.forEach(h => {
+        h.health = 100; h.hunger = 100; h.energy = 100; h.mood = 100; h.faith = 100;
+        if (!h.blessed) { h.blessed = true; h.maxAge += 25; addBio(h, '沐浴金色神光，获得了神圣赐福！'); }
+        if (Math.random() < 0.35) setBubble(h, '✨', '感谢神明！', 3.5);
+      });
+      spawnFloatingText(wx, wy - 18, targets.length > 0 ? `神圣赐福 (${targets.length}人)` : '金色圣光洒落', '#fde047');
+      if (targets.length > 0) addChronicle(`金色圣光普照，${targets.length} 位居民焕发神采！`, 'divine', { x: wx, y: wy }, '✨');
+      return;
+    }
+
+    if (tool === 'love') {
+      if (isDragPaint) return;
+      SoundFX.play('love');
+      spawnParticles(wx, wy, '#fb7185', 26, 58, 1.2, 3.8);
+      const singles = getHumansInRadius(wx, wy, 180).filter(h => !h.partnerId && h.age >= 16);
+      let pairs = 0;
+      for (let i = 0; i + 1 < singles.length; i += 2) {
+        const a = singles[i], b = singles[i + 1];
+        a.partnerId = b.id; b.partnerId = a.id;
+        a.mood = 100; b.mood = 100; a.targetX = b.x; a.targetY = b.y;
+        setBubble(a, '💖', '一见钟情！', 4); setBubble(b, '💖', '好喜欢你！', 4);
+        pairs++;
+      }
+      spawnFloatingText(wx, wy - 18, pairs > 0 ? `促成 ${pairs} 对良缘！` : '玫瑰香风拂过', '#fb7185');
+      if (pairs > 0) addChronicle(`爱神之箭轻拂大地，促成了 ${pairs} 对佳偶！`, 'divine', { x: wx, y: wy }, '💖');
+      return;
+    }
+
+    if (tool === 'inspire') {
+      if (isDragPaint) return;
+      SoundFX.play('inspire');
+      spawnParticles(wx, wy, '#38bdf8', 26, 68, 1.2, 3.8);
+      let nearTribe = null, minD = 360;
+      for (const t of state.tribes) {
+        const d = dist(wx, wy, t.x, t.y);
+        if (d < minD) { minD = d; nearTribe = t; }
+      }
+      if (nearTribe) {
+        nearTribe.tech += 60;
+        spawnFloatingText(wx, wy - 18, `${nearTribe.name} 科技 +60`, '#7dd3fc');
+        addChronicle(`星辉灵感洒落，${nearTribe.name}迎来科技大爆发！`, 'divine', { x: nearTribe.x, y: nearTribe.y, tribeId: nearTribe.id }, '💡');
+      }
+      return;
+    }
+
+    if (tool === 'festival') {
+      if (isDragPaint) return;
+      SoundFX.play('festival');
+      spawnFireworks(wx, wy);
+      const targets = getHumansInRadius(wx, wy, 220);
+      targets.forEach(h => {
+        h.mood = 100; h.state = 'dance'; h.stateTimer = 7;
+        h.targetX = wx + randRange(-55, 55); h.targetY = wy + randRange(-55, 55);
+        if (Math.random() < 0.3) setBubble(h, '🎉', '太开心啦！', 3.5);
+      });
+      spawnFloatingText(wx, wy - 20, '🎆 盛大狂欢庆典！', '#fde047');
+      if (targets.length > 0) addChronicle(`烟花绽放，${targets.length} 位居民载歌载舞共庆盛典！`, 'divine', { x: wx, y: wy }, '🎆');
+      return;
+    }
+
+    if (tool === 'weather') {
+      if (isDragPaint) return;
+      state.weatherIdx = (state.weatherIdx + 1) % WEATHERS.length;
+      state.weatherTimer = 55;
+      const w = WEATHERS[state.weatherIdx];
+      SoundFX.play('bless');
+      showToast(`天象更迭：世界转为「${w.icon} ${w.name}」`);
+      addChronicle(`神明轻挥衣袖，天地化为「${w.name}」。`, 'divine', null, w.icon);
+      updateHUD();
+      return;
+    }
+
+    if (tool === 'lightning') {
+      if (isDragPaint) return;
+      SoundFX.play('lightning');
+      state.lightnings.push({ x: wx, y: wy, life: 0.35, maxLife: 0.35 });
+      state.shakeTime = 0.25; state.shakeMag = 7;
+      spawnParticles(wx, wy, '#e0f2fe', 24, 95, 0.7, 3.2);
+      for (let dy = -1; dy <= 1; dy++) {
+        for (let dx = -1; dx <= 1; dx++) {
+          const nx = gx + dx, ny = gy + dy;
+          if (inBounds(nx, ny) && state.tiles[idxOf(nx, ny)] >= T.GRASS) {
+            const ii = idxOf(nx, ny);
+            state.fires[ii] = 1.0; state.activeFireIndices.add(ii);
+          }
+        }
+      }
+      getHumansInRadius(wx, wy, 75).forEach(h => {
+        h.health -= 35; h.faith = clamp(h.faith + 25, 0, 100); h.state = 'flee';
+        setBubble(h, '😱', '天雷呀！', 3);
+      });
+      addChronicle('一道炫目天雷劈落原野，众生敬畏！', 'divine', { x: wx, y: wy }, '⚡');
+      return;
+    }
+
+    if (tool === 'meteor') {
+      if (isDragPaint) return;
+      state.meteors.push({ sx: wx - 240, sy: wy - 340, tx: wx, ty: wy, progress: 0 });
+      showToast('☄️ 天外陨星正划破云霄坠落！');
+      return;
+    }
+  }
+
+  function explodeMeteor(wx, wy) {
+    SoundFX.play('meteor');
+    state.shakeTime = 0.55; state.shakeMag = 14;
+    spawnParticles(wx, wy, '#f97316', 45, 130, 1.2, 4.8);
+    spawnParticles(wx, wy, '#fde047', 22, 85, 0.9, 3.6);
+    const gx = Math.floor(wx / TILE), gy = Math.floor(wy / TILE);
+    for (let dy = -4; dy <= 4; dy++) {
+      for (let dx = -4; dx <= 4; dx++) {
+        const d2 = dx * dx + dy * dy;
+        if (d2 > 16) continue;
+        const nx = gx + dx, ny = gy + dy;
+        if (!inBounds(nx, ny)) continue;
+        const i = idxOf(nx, ny);
+        state.trees[i] = 0; state.flowers[i] = 0;
+        if (d2 <= 5) {
+          state.elevation[i] = clamp(state.elevation[i] - 0.16, 0.15, 0.9);
+          classifyTile(i, state.elevation[i], 0.3);
+          state.ores[i] = 2;
+        }
+        if (state.tiles[i] >= T.SAND) { state.fires[i] = 1.0; state.activeFireIndices.add(i); }
+      }
+    }
+    state.terrainDirty = true;
+    getHumansInRadius(wx, wy, 100).forEach(h => { h.health -= 65; h.state = 'flee'; setBubble(h, '😱', '陨石！', 3.5); });
+    state.buildings = state.buildings.filter(b => dist(wx, wy, b.x, b.y) > 72);
+    rebuildChunks();
+    addChronicle('天外陨星轰然坠落，留下了璀璨的星金矿脉！', 'divine', { x: wx, y: wy }, '☄️');
+  }
+
+  // =========================================================
+  // 10. 视口裁剪 + 三级 LOD 极致精细绘本渲染引擎
+  // =========================================================
+  function render() {
+    const dpr = window.devicePixelRatio || 1;
+    const w = canvas.clientWidth;
+    const h = canvas.clientHeight;
+    if (canvas.width !== Math.floor(w * dpr) || canvas.height !== Math.floor(h * dpr)) {
+      canvas.width = Math.floor(w * dpr);
+      canvas.height = Math.floor(h * dpr);
+    }
+
+    // 计算当前视口世界坐标边界（Frustum Culling 核心！）
+    const halfW = (w / 2) / camera.zoom + 120;
+    const halfH = (h / 2) / camera.zoom + 120;
+    const viewL = clamp(camera.x - halfW, 0, WORLD_W);
+    const viewR = clamp(camera.x + halfW, 0, WORLD_W);
+    const viewT = clamp(camera.y - halfH, 0, WORLD_H);
+    const viewB = clamp(camera.y + halfH, 0, WORLD_H);
+
+    const gxMin = clamp(Math.floor(viewL / TILE), 0, GRID_W - 1);
+    const gxMax = clamp(Math.ceil(viewR / TILE), 0, GRID_W - 1);
+    const gyMin = clamp(Math.floor(viewT / TILE), 0, GRID_H - 1);
+    const gyMax = clamp(Math.ceil(viewB / TILE), 0, GRID_H - 1);
+
+    ctx.save();
+    ctx.scale(dpr, dpr);
+    ctx.fillStyle = '#1e72a4';
+    ctx.fillRect(0, 0, w, h);
+
+    const shakeX = state.shakeTime > 0 ? (Math.random() - 0.5) * state.shakeMag : 0;
+    const shakeY = state.shakeTime > 0 ? (Math.random() - 0.5) * state.shakeMag : 0;
+
+    ctx.save();
+    ctx.translate(w / 2 + shakeX, h / 2 + shakeY);
+    ctx.scale(camera.zoom, camera.zoom);
+    ctx.translate(-camera.x, -camera.y);
+
+    // 1) 高质量平滑地形
+    ctx.imageSmoothingEnabled = true;
+    ctx.imageSmoothingQuality = 'high';
+    ctx.drawImage(terrainCanvas, 0, 0, WORLD_W, WORLD_H);
+
+    const tNow = performance.now() * 0.001;
+    const season = state.seasonIdx;
+    const isNight = state.dayTime < 0.24 || state.dayTime > 0.77;
+
+    // 2) 动态海岸白色浪花（仅视口内）
+    if (camera.zoom > 0.35) {
+      ctx.fillStyle = 'rgba(255, 255, 255, 0.52)';
+      for (let i = 0; i < state.coastFoam.length; i++) {
+        const f = state.coastFoam[i];
+        if (f.x < viewL || f.x > viewR || f.y < viewT || f.y > viewB) continue;
+        const wave = Math.sin(tNow * 2.4 + f.phase) * 2.8;
+        ctx.beginPath(); ctx.ellipse(f.x + wave, f.y, 5 + wave * 0.3, 2.2, 0, 0, Math.PI * 2); ctx.fill();
+      }
+    }
+
+    // 3) 视口内地面精细装饰：鹅卵石道路、金色麦田、沙滩贝壳海星、四色野花、错落群山、星金矿脉
+    const flowerColors = ['#fb7185', '#fde047', '#ffffff', '#c084fc'];
+    const showMicroDetails = camera.zoom >= 0.42;
+
+    for (let gy = gyMin; gy <= gyMax; gy++) {
+      for (let gx = gxMin; gx <= gxMax; gx++) {
+        const i = idxOf(gx, gy);
+        const t = state.tiles[i];
+        const px = gx * TILE + TILE * 0.5;
+        const py = gy * TILE + TILE * 0.5;
+
+        if (t === T.ROAD) {
+          ctx.fillStyle = '#e6d3b3';
+          ctx.beginPath(); ctx.roundRect(gx * TILE + 2, gy * TILE + 2, TILE - 4, TILE - 4, 8); ctx.fill();
+          if (showMicroDetails) {
+            ctx.fillStyle = '#d4bc94';
+            ctx.beginPath(); ctx.arc(px - 5, py - 4, 3, 0, Math.PI * 2); ctx.arc(px + 5, py + 4, 3.2, 0, Math.PI * 2); ctx.fill();
+          }
+        } else if (t === T.FARM) {
+          ctx.fillStyle = season === 3 ? '#d8e2dc' : '#e6b84c';
+          ctx.strokeStyle = '#8a5a18'; ctx.lineWidth = 1.2;
+          ctx.beginPath(); ctx.roundRect(gx * TILE + 2, gy * TILE + 2, TILE - 4, TILE - 4, 6); ctx.fill();
+          if (showMicroDetails) {
+            ctx.stroke();
+            ctx.strokeStyle = season === 3 ? '#ffffff' : '#b4781e';
+            const sw = Math.sin(tNow * 3 + gx * 0.6) * 1.6;
+            for (let r = 7; r < TILE - 4; r += 7) {
+              ctx.beginPath(); ctx.moveTo(gx * TILE + 6, gy * TILE + r); ctx.lineTo(gx * TILE + TILE - 6 + sw, gy * TILE + r); ctx.stroke();
+            }
+          }
+        }
+
+        if (showMicroDetails) {
+          if (state.flowers[i] > 0 && season !== 3) {
+            const fc = flowerColors[(state.flowers[i] - 1) % 4];
+            const sw = Math.sin(tNow * 2.2 + i) * 1.2;
+            ctx.fillStyle = fc;
+            ctx.beginPath(); ctx.arc(px - 5 + sw, py - 2, 2.6, 0, Math.PI * 2); ctx.fill();
+            ctx.beginPath(); ctx.arc(px + 4 + sw, py + 4, 2.2, 0, Math.PI * 2); ctx.fill();
+            ctx.fillStyle = '#fef08a';
+            ctx.beginPath(); ctx.arc(px - 5 + sw, py - 2, 1.0, 0, Math.PI * 2); ctx.fill();
+          }
+          if (state.shells[i] > 0) {
+            ctx.fillStyle = state.shells[i] === 1 ? '#fff1f2' : '#fb923c';
+            ctx.beginPath(); ctx.arc(px, py, 2.4, 0, Math.PI * 2); ctx.fill();
+          }
+          if ((t === T.MOUNTAIN || t === T.SNOW) && (gx % 3 === 0 && gy % 3 === 0)) {
+            drawCartoonMountain(px, py, t === T.SNOW);
+          }
+          if (state.ores[i] > 0) {
+            drawCartoonOre(px, py + 3, state.ores[i] === 2, tNow + i);
+          }
+        }
+      }
+    }
+
+    // 4) 部落柔和领地光圈
+    state.tribes.forEach(tribe => {
+      const pop = state.tribePopCounts.get(tribe.id) || 0;
+      if (pop === 0) return;
+      const rad = Math.min(460, 120 + Math.sqrt(pop) * 26);
+      if (tribe.x + rad < viewL || tribe.x - rad > viewR || tribe.y + rad < viewT || tribe.y - rad > viewB) return;
+      ctx.save();
+      ctx.beginPath(); ctx.arc(tribe.x, tribe.y, rad, 0, Math.PI * 2);
+      ctx.fillStyle = tribe.color + '16'; ctx.fill();
+      ctx.strokeStyle = tribe.color + '5c'; ctx.lineWidth = 2.5 / Math.sqrt(camera.zoom);
+      ctx.setLineDash([10, 8]); ctx.stroke();
+      ctx.restore();
+    });
+
+    // 5) 视口内海洋帆船
+    state.boats.forEach(boat => {
+      if (boat.x >= viewL && boat.x <= viewR && boat.y >= viewT && boat.y <= viewB) {
+        drawCartoonBoat(boat, tNow);
+      }
+    });
+
+    // 6) 视口内可见区块采集（树木、建筑、动物、小人）
+    const cMinX = clamp(Math.floor(viewL / CHUNK_SIZE), 0, CHUNK_COLS - 1);
+    const cMaxX = clamp(Math.floor(viewR / CHUNK_SIZE), 0, CHUNK_COLS - 1);
+    const cMinY = clamp(Math.floor(viewT / CHUNK_SIZE), 0, CHUNK_ROWS - 1);
+    const cMaxY = clamp(Math.floor(viewB / CHUNK_SIZE), 0, CHUNK_ROWS - 1);
+
+    // 宏观视角 (`zoom < 0.48`) 下直接超高速批量渲染人流与树林，不建 Y-Sort 数组，15,000 人满屏也稳稳 60fps！
+    if (camera.zoom < 0.48) {
+      // 树林简化点
+      const treeCol = season === 2 ? '#d97706' : season === 3 ? '#cbd5e1' : '#2d8a4e';
+      ctx.fillStyle = treeCol;
+      for (let gy = gyMin; gy <= gyMax; gy += 2) {
+        for (let gx = gxMin; gx <= gxMax; gx += 2) {
+          if (state.trees[idxOf(gx, gy)] > 0) {
+            ctx.beginPath(); ctx.arc(gx * TILE + 16, gy * TILE + 16, 11, 0, Math.PI * 2); ctx.fill();
+          }
+        }
+      }
+      // 建筑亮块
+      for (let cy = cMinY; cy <= cMaxY; cy++) {
+        for (let cx = cMinX; cx <= cMaxX; cx++) {
+          const bArr = state.buildingChunks[cy * CHUNK_COLS + cx];
+          for (let i = 0; i < bArr.length; i++) {
+            const b = bArr[i];
+            const tr = state.tribeMap.get(b.tribeId);
+            ctx.fillStyle = isNight ? '#fde047' : (tr ? tr.color : '#f59e0b');
+            ctx.strokeStyle = OUTLINE; ctx.lineWidth = 2;
+            ctx.fillRect(b.x - 10, b.y - 10, 20, 20);
+            ctx.strokeRect(b.x - 10, b.y - 10, 20, 20);
+          }
+        }
+      }
+      // 万人流光点阵（壮观的宏观文明图景！）
+      for (let cy = cMinY; cy <= cMaxY; cy++) {
+        for (let cx = cMinX; cx <= cMaxX; cx++) {
+          const hArr = state.humanChunks[cy * CHUNK_COLS + cx];
+          for (let i = 0; i < hArr.length; i++) {
+            const u = hArr[i];
+            const tr = state.tribeMap.get(u.tribeId);
+            ctx.fillStyle = tr ? tr.color : '#fde047';
+            ctx.fillRect(u.x - 4, u.y - 4, 8, 8);
+          }
+        }
+      }
+    } else {
+      // 中近景：完整 Y-Sort 绘本立体渲染！
+      const drawList = [];
+      for (let gy = gyMin; gy <= gyMax; gy++) {
+        for (let gx = gxMin; gx <= gxMax; gx++) {
+          const i = idxOf(gx, gy);
+          if (state.trees[i] > 0) drawList.push({ kind: 'tree', y: gy * TILE + TILE * 0.65, x: gx * TILE + TILE * 0.5, type: state.trees[i], seed: i });
+          if (state.fires[i] > 0.05) drawList.push({ kind: 'fire', y: gy * TILE + TILE * 0.6, x: gx * TILE + TILE * 0.5, seed: i });
+        }
+      }
+      for (let cy = cMinY; cy <= cMaxY; cy++) {
+        for (let cx = cMinX; cx <= cMaxX; cx++) {
+          const ci = cy * CHUNK_COLS + cx;
+          const bArr = state.buildingChunks[ci];
+          for (let i = 0; i < bArr.length; i++) {
+            const b = bArr[i];
+            if (b.x >= viewL && b.x <= viewR && b.y >= viewT && b.y <= viewB) drawList.push({ kind: 'building', y: b.y, obj: b });
+          }
+          const hArr = state.humanChunks[ci];
+          for (let i = 0; i < hArr.length; i++) {
+            const u = hArr[i];
+            if (u.x >= viewL && u.x <= viewR && u.y >= viewT && u.y <= viewB) drawList.push({ kind: 'human', y: u.y, obj: u });
+          }
+        }
+      }
+      for (let i = 0; i < state.animals.length; i++) {
+        const a = state.animals[i];
+        if (a.x >= viewL && a.x <= viewR && a.y >= viewT && a.y <= viewB) drawList.push({ kind: 'animal', y: a.y, obj: a });
+      }
+
+      drawList.sort((a, b) => a.y - b.y);
+      const detailedHuman = camera.zoom >= 0.85;
+
+      for (let k = 0; k < drawList.length; k++) {
+        const item = drawList[k];
+        if (item.kind === 'tree') drawCartoonTree(item.x, item.y, item.type, season, tNow, item.seed);
+        else if (item.kind === 'fire') drawCartoonFire(item.x, item.y, tNow, item.seed);
+        else if (item.kind === 'building') drawCartoonBuilding(item.obj, isNight, tNow);
+        else if (item.kind === 'animal') drawCartoonAnimal(item.obj, tNow);
+        else if (item.kind === 'human') {
+          if (detailedHuman) drawCartoonHuman(item.obj, tNow);
+          else drawCartoonHumanMidLOD(item.obj);
+        }
+      }
+    }
+
+    // 7) 部落卡通旗帜名牌（自适应缩放字体，宏观也能清晰辨认王国！）
+    state.tribes.forEach(tribe => {
+      const pop = state.tribePopCounts.get(tribe.id) || 0;
+      if (pop === 0) return;
+      if (tribe.x < viewL - 120 || tribe.x > viewR + 120 || tribe.y < viewT - 120 || tribe.y > viewB + 120) return;
+      ctx.save();
+      ctx.translate(tribe.x, tribe.y - 60);
+      const invScale = clamp(1 / camera.zoom, 0.75, 3.2);
+      ctx.scale(invScale, invScale);
+      const label = `${ERAS[tribe.eraIdx].icon} ${tribe.name} · ${pop.toLocaleString()}人`;
+      ctx.font = '800 11.5px Inter, sans-serif';
+      const tw = ctx.measureText(label).width + 20;
+      ctx.fillStyle = '#fffaf0';
+      ctx.strokeStyle = OUTLINE; ctx.lineWidth = 2;
+      ctx.beginPath(); ctx.roundRect(-tw / 2, -12, tw, 24, 12); ctx.fill(); ctx.stroke();
+      ctx.fillStyle = tribe.color;
+      ctx.beginPath(); ctx.arc(-tw / 2 + 10, 0, 4.2, 0, Math.PI * 2); ctx.fill();
+      ctx.fillStyle = '#3c2a1e'; ctx.textAlign = 'center';
+      ctx.fillText(label, 5, 4);
+      ctx.restore();
+    });
+
+    // 8) 粒子、闪电、陨石、浮字
+    state.particles.forEach(p => {
+      if (p.x < viewL || p.x > viewR || p.y < viewT || p.y > viewB) return;
+      ctx.save();
+      ctx.globalAlpha = clamp(p.life / p.maxLife, 0, 1);
+      ctx.fillStyle = p.color;
+      ctx.beginPath(); ctx.arc(p.x, p.y, p.size, 0, Math.PI * 2); ctx.fill();
+      ctx.restore();
+    });
+
+    state.lightnings.forEach(l => {
+      ctx.save();
+      ctx.strokeStyle = '#ffffff'; ctx.shadowColor = '#38bdf8'; ctx.shadowBlur = 18;
+      ctx.lineWidth = 4 * (l.life / l.maxLife);
+      ctx.beginPath();
+      let cx = l.x, cy = l.y - 260; ctx.moveTo(cx, cy);
+      for (let s = 1; s <= 7; s++) {
+        cx = l.x + (s === 7 ? 0 : (Math.random() - 0.5) * 34);
+        cy = l.y - 260 + s * (260 / 7);
+        ctx.lineTo(cx, cy);
+      }
+      ctx.stroke(); ctx.restore();
+    });
+
+    state.meteors.forEach(m => {
+      const mx = m.sx + (m.tx - m.sx) * m.progress, my = m.sy + (m.ty - m.sy) * m.progress;
+      ctx.save();
+      const grad = ctx.createLinearGradient(mx - 45, my - 65, mx, my);
+      grad.addColorStop(0, 'rgba(249,115,22,0)'); grad.addColorStop(1, 'rgba(253,224,71,0.95)');
+      ctx.strokeStyle = grad; ctx.lineWidth = 11; ctx.lineCap = 'round';
+      ctx.beginPath(); ctx.moveTo(mx - 45, my - 65); ctx.lineTo(mx, my); ctx.stroke();
+      ctx.fillStyle = '#fff7ed'; ctx.strokeStyle = OUTLINE; ctx.lineWidth = 2;
+      ctx.beginPath(); ctx.arc(mx, my, 8, 0, Math.PI * 2); ctx.fill(); ctx.stroke();
+      ctx.restore();
+    });
+
+    state.floatingTexts.forEach(f => {
+      ctx.save();
+      ctx.globalAlpha = clamp(f.life / f.maxLife, 0, 1);
+      ctx.font = '800 13px Inter, sans-serif'; ctx.textAlign = 'center';
+      ctx.lineWidth = 3.5; ctx.strokeStyle = OUTLINE; ctx.strokeText(f.text, f.x, f.y);
+      ctx.fillStyle = f.color; ctx.fillText(f.text, f.x, f.y);
+      ctx.restore();
+    });
+
+    // 9) 天空飞鸟与蓬松白云（视口裁剪）
+    state.birds.forEach(b => {
+      if (b.x < viewL || b.x > viewR || b.y < viewT || b.y > viewB) return;
+      const flapY = Math.sin(b.flap) * 3.5;
+      ctx.save(); ctx.translate(b.x, b.y);
+      ctx.strokeStyle = '#ffffff'; ctx.lineWidth = 1.8;
+      ctx.beginPath(); ctx.moveTo(-5, flapY); ctx.quadraticCurveTo(-2, -2, 0, 0); ctx.quadraticCurveTo(2, -2, 5, flapY); ctx.stroke();
+      ctx.restore();
+    });
+
+    state.clouds.forEach(c => {
+      if (c.x < viewL - 120 || c.x > viewR + 120 || c.y < viewT - 120 || c.y > viewB + 120) return;
+      ctx.save(); ctx.translate(c.x, c.y); ctx.scale(c.scale, c.scale);
+      ctx.fillStyle = 'rgba(20, 45, 70, 0.08)';
+      ctx.beginPath(); ctx.ellipse(20, 40, 40, 15, 0, 0, Math.PI * 2); ctx.fill();
+      ctx.fillStyle = isNight ? 'rgba(203, 213, 225, 0.35)' : 'rgba(255, 255, 255, 0.72)';
+      ctx.beginPath(); ctx.arc(-20, 2, 18, 0, Math.PI * 2); ctx.arc(0, -7, 25, 0, Math.PI * 2); ctx.arc(22, 2, 17, 0, Math.PI * 2); ctx.fill();
+      ctx.restore();
+    });
+
+    ctx.restore();
+
+    // 10) 全屏昼夜与季节氛围
+    const dtVal = state.dayTime;
+    let overlay = 'rgba(0,0,0,0)';
+    if (dtVal < 0.20 || dtVal > 0.84) overlay = 'rgba(18, 28, 62, 0.38)';
+    else if (dtVal < 0.28) overlay = `rgba(253, 186, 116, ${0.14 * (1 - (dtVal - 0.20) / 0.08)})`;
+    else if (dtVal > 0.72) overlay = `rgba(245, 158, 11, ${0.16 * (1 - (dtVal - 0.72) / 0.24)})`;
+    ctx.fillStyle = overlay; ctx.fillRect(0, 0, w, h);
+    ctx.fillStyle = SEASONS[state.seasonIdx].tint; ctx.fillRect(0, 0, w, h);
+
+    renderWeatherOverlay(w, h, tNow);
+    ctx.restore();
+
+    // 每 4 帧更新一次实时小地图沙盘
+    if (state.frameCount % 4 === 0) renderMinimap(w, h);
+  }
+
+  // ---- 实时世界小地图渲染 ----
+  function renderMinimap(viewW, viewH) {
+    const mw = miniCanvas.width, mh = miniCanvas.height;
+    miniCtx.clearRect(0, 0, mw, mh);
+    miniCtx.drawImage(terrainCanvas, 0, 0, mw, mh);
+
+    const sx = mw / WORLD_W, sy = mh / WORLD_H;
+
+    // 抽样绘制人口热力点
+    const step = Math.max(1, Math.floor(state.humans.length / 900));
+    for (let i = 0; i < state.humans.length; i += step) {
+      const u = state.humans[i];
+      const tr = state.tribeMap.get(u.tribeId);
+      miniCtx.fillStyle = tr ? tr.color : '#fde047';
+      miniCtx.fillRect(u.x * sx - 1, u.y * sy - 1, 2.2, 2.2);
+    }
+
+    // 王国圆标
+    state.tribes.forEach(t => {
+      if ((state.tribePopCounts.get(t.id) || 0) === 0) return;
+      miniCtx.fillStyle = t.color;
+      miniCtx.strokeStyle = '#ffffff'; miniCtx.lineWidth = 1.4;
+      miniCtx.beginPath(); miniCtx.arc(t.x * sx, t.y * sy, 4.5, 0, Math.PI * 2); miniCtx.fill(); miniCtx.stroke();
+    });
+
+    // 当前镜头白色视口框
+    const rw = (viewW / camera.zoom) * sx;
+    const rh = (viewH / camera.zoom) * sy;
+    const rx = camera.x * sx - rw / 2;
+    const ry = camera.y * sy - rh / 2;
+    miniCtx.strokeStyle = '#fef08a';
+    miniCtx.lineWidth = 2;
+    miniCtx.strokeRect(rx, ry, rw, rh);
+  }
+
+  // ---- 精致绘本卡通子元素绘制 ----
+  function drawCartoonMountain(x, y, isSnow) {
+    ctx.save(); ctx.translate(x, y);
+    ctx.fillStyle = isSnow ? '#94a3b8' : '#7b8fa1';
+    ctx.strokeStyle = OUTLINE; ctx.lineWidth = 2;
+    ctx.beginPath();
+    ctx.moveTo(-26, 16); ctx.quadraticCurveTo(-6, -24, 0, -26); ctx.quadraticCurveTo(6, -24, 26, 16); ctx.closePath();
+    ctx.fill(); ctx.stroke();
+    ctx.fillStyle = isSnow ? '#ffffff' : '#cbd5e1';
+    ctx.beginPath();
+    ctx.moveTo(0, -24); ctx.lineTo(-10, -4); ctx.lineTo(-2, -7); ctx.lineTo(5, -2); ctx.lineTo(11, -5); ctx.closePath();
+    ctx.fill(); ctx.restore();
+  }
+
+  function drawCartoonOre(x, y, isGold, t) {
+    ctx.save(); ctx.translate(x, y);
+    ctx.fillStyle = isGold ? '#fbbf24' : '#cbd5e1';
+    ctx.strokeStyle = OUTLINE; ctx.lineWidth = 1.4;
+    ctx.beginPath(); ctx.moveTo(-6, 4); ctx.lineTo(-2, -6); ctx.lineTo(2, -4); ctx.lineTo(6, 4); ctx.closePath();
+    ctx.fill(); ctx.stroke();
+    if (isGold && Math.sin(t * 4) > 0.3) {
+      ctx.fillStyle = '#ffffff'; ctx.beginPath(); ctx.arc(-1, -2.5, 1.6, 0, Math.PI * 2); ctx.fill();
+    }
+    ctx.restore();
+  }
+
+  function drawCartoonTree(x, y, type, season, tNow, seed) {
+    const sway = Math.sin(tNow * 1.9 + seed * 0.4) * 1.6;
+    ctx.save(); ctx.translate(x, y);
+    ctx.fillStyle = 'rgba(30, 50, 25, 0.22)';
+    ctx.beginPath(); ctx.ellipse(2, 5, 11, 5, 0, 0, Math.PI * 2); ctx.fill();
+
+    if (type === 4) {
+      ctx.fillStyle = season === 3 ? '#cbd5e1' : '#2e9e56';
+      ctx.strokeStyle = OUTLINE; ctx.lineWidth = 1.5;
+      ctx.beginPath(); ctx.arc(-3.5, -1, 6, 0, Math.PI * 2); ctx.arc(3.5, -1, 6, 0, Math.PI * 2); ctx.arc(0, -5, 6, 0, Math.PI * 2); ctx.fill(); ctx.stroke();
+      ctx.fillStyle = '#f43f5e';
+      ctx.beginPath(); ctx.arc(-3.5, -2, 1.8, 0, Math.PI * 2); ctx.arc(3.5, -1, 1.8, 0, Math.PI * 2); ctx.arc(0, -6, 1.8, 0, Math.PI * 2); ctx.fill();
+      ctx.restore(); return;
+    }
+
+    ctx.fillStyle = '#8b5a2b'; ctx.strokeStyle = OUTLINE; ctx.lineWidth = 1.6;
+    ctx.beginPath(); ctx.roundRect(-3, -6, 6, 11, 2); ctx.fill(); ctx.stroke();
+
+    if (type === 2) {
+      ctx.fillStyle = season === 3 ? '#94b8c4' : season === 2 ? '#4d7c43' : '#267d49';
+      ctx.beginPath(); ctx.moveTo(-11 + sway * 0.5, -4); ctx.lineTo(sway, -22); ctx.lineTo(11 + sway * 0.5, -4); ctx.closePath(); ctx.fill(); ctx.stroke();
+      ctx.fillStyle = season === 3 ? '#f1f5f9' : '#45a864';
+      ctx.beginPath(); ctx.moveTo(-8 + sway * 0.7, -13); ctx.lineTo(sway, -27); ctx.lineTo(8 + sway * 0.7, -13); ctx.closePath(); ctx.fill(); ctx.stroke();
+    } else {
+      let mainCol = season === 0 ? '#45b35d' : season === 1 ? '#369e4d' : season === 2 ? '#e67e22' : '#d8e8f0';
+      let hiCol   = season === 0 ? '#74d67c' : season === 1 ? '#5ec26e' : season === 2 ? '#f6b93b' : '#ffffff';
+      if (type === 3 && season !== 3) {
+        mainCol = season === 0 ? '#f9a8d4' : season === 2 ? '#fb7185' : '#52b768';
+        hiCol   = season === 0 ? '#fce7f3' : season === 2 ? '#fda4af' : '#86efac';
+      }
+      ctx.fillStyle = mainCol;
+      ctx.beginPath(); ctx.arc(-6 + sway, -12, 8.2, 0, Math.PI * 2); ctx.arc(6 + sway, -12, 8.2, 0, Math.PI * 2); ctx.arc(sway, -18, 9.4, 0, Math.PI * 2); ctx.fill(); ctx.stroke();
+      ctx.fillStyle = hiCol;
+      ctx.beginPath(); ctx.arc(-2.5 + sway, -19.5, 4.8, 0, Math.PI * 2); ctx.fill();
+    }
+    ctx.restore();
+  }
+
+  function drawCartoonFire(x, y, tNow, seed) {
+    const fl = 7 + Math.sin(tNow * 14 + seed) * 2.5;
+    ctx.save(); ctx.translate(x, y);
+    ctx.fillStyle = '#f97316'; ctx.strokeStyle = OUTLINE; ctx.lineWidth = 1.5;
+    ctx.beginPath(); ctx.arc(0, 0, fl, 0, Math.PI * 2); ctx.fill(); ctx.stroke();
+    ctx.fillStyle = '#fde047';
+    ctx.beginPath(); ctx.arc(0, -1, fl * 0.55, 0, Math.PI * 2); ctx.fill();
+    ctx.restore();
+  }
+
+  function drawCartoonBoat(boat, tNow) {
+    const bob = Math.sin(tNow * 3.5 + boat.id) * 1.8;
+    ctx.save(); ctx.translate(boat.x, boat.y + bob);
+    ctx.strokeStyle = 'rgba(255,255,255,0.65)'; ctx.lineWidth = 1.8;
+    ctx.beginPath(); ctx.arc(0, 5, 12, 0.2, Math.PI - 0.2); ctx.stroke();
+    ctx.fillStyle = '#a05a2c'; ctx.strokeStyle = OUTLINE; ctx.lineWidth = 1.7;
+    ctx.beginPath(); ctx.moveTo(-12, 0); ctx.lineTo(12, 0); ctx.lineTo(7, 6.5); ctx.lineTo(-7, 6.5); ctx.closePath(); ctx.fill(); ctx.stroke();
+    ctx.fillStyle = '#fffdf8';
+    ctx.beginPath(); ctx.moveTo(0, -17); ctx.quadraticCurveTo(11, -8, 0, -1); ctx.closePath(); ctx.fill(); ctx.stroke();
+    ctx.fillStyle = boat.color;
+    ctx.beginPath(); ctx.moveTo(0, -17); ctx.lineTo(-7, -14.5); ctx.lineTo(0, -12); ctx.closePath(); ctx.fill();
+    ctx.restore();
+  }
+
+  function drawCartoonBuilding(b, isNight, tNow) {
+    const tribe = state.tribeMap.get(b.tribeId);
+    const tColor = tribe ? tribe.color : '#f59e0b';
+    const eraIdx = tribe ? tribe.eraIdx : 0;
+
+    ctx.save(); ctx.translate(b.x, b.y);
+    if (isNight) {
+      const rad = b.type === 'castle' ? 68 : b.type === 'temple' ? 56 : 36;
+      const g = ctx.createRadialGradient(0, -4, 3, 0, -4, rad);
+      g.addColorStop(0, b.type === 'temple' ? 'rgba(125, 211, 252, 0.42)' : 'rgba(253, 224, 71, 0.42)');
+      g.addColorStop(1, 'rgba(253, 224, 71, 0)');
+      ctx.fillStyle = g; ctx.beginPath(); ctx.arc(0, -4, rad, 0, Math.PI * 2); ctx.fill();
+    }
+
+    ctx.fillStyle = 'rgba(35, 25, 15, 0.24)';
+    ctx.beginPath(); ctx.ellipse(0, 7, b.type === 'castle' ? 28 : 17, 7, 0, 0, Math.PI * 2); ctx.fill();
+    ctx.strokeStyle = OUTLINE; ctx.lineWidth = 1.9;
+
+    if (b.type === 'campfire') {
+      ctx.fillStyle = '#94a3b8';
+      for (let a = 0; a < 6; a++) {
+        const ang = (a / 6) * Math.PI * 2;
+        ctx.beginPath(); ctx.arc(Math.cos(ang) * 8.5, Math.sin(ang) * 4.5 + 2, 3, 0, Math.PI * 2); ctx.fill(); ctx.stroke();
+      }
+      const fl = 7 + Math.sin(tNow * 12 + b.id) * 2;
+      ctx.fillStyle = '#f97316';
+      ctx.beginPath(); ctx.moveTo(-5.5, 2); ctx.quadraticCurveTo(0, -fl * 1.7, 5.5, 2); ctx.closePath(); ctx.fill(); ctx.stroke();
+      ctx.fillStyle = '#fef08a';
+      ctx.beginPath(); ctx.moveTo(-3, 2); ctx.quadraticCurveTo(0, -fl, 3, 2); ctx.closePath(); ctx.fill();
+    } else if (b.type === 'house') {
+      ctx.fillStyle = eraIdx >= 2 ? '#f5ebe0' : '#ebd5b3';
+      ctx.beginPath(); ctx.roundRect(-12, -8, 24, 15, 3.5); ctx.fill(); ctx.stroke();
+      ctx.fillStyle = '#b45309';
+      ctx.fillRect(6, -20, 5, 9); ctx.strokeRect(6, -20, 5, 9);
+      ctx.fillStyle = tColor;
+      ctx.beginPath(); ctx.moveTo(-16, -7); ctx.quadraticCurveTo(0, -23, 16, -7); ctx.closePath(); ctx.fill(); ctx.stroke();
+      ctx.fillStyle = '#7c4a21';
+      ctx.beginPath(); ctx.roundRect(-4, -1, 8, 8, [4, 4, 0, 0]); ctx.fill(); ctx.stroke();
+      ctx.fillStyle = isNight ? '#fef08a' : '#bae6fd';
+      ctx.beginPath(); ctx.arc(-7.5, -2.5, 2.5, 0, Math.PI * 2); ctx.fill(); ctx.stroke();
+      ctx.beginPath(); ctx.arc(7.5, -2.5, 2.5, 0, Math.PI * 2); ctx.fill(); ctx.stroke();
+    } else if (b.type === 'market') {
+      // 红白条纹热闹集市摊位！
+      ctx.fillStyle = '#92400e';
+      ctx.fillRect(-13, -6, 3, 12); ctx.fillRect(10, -6, 3, 12);
+      ctx.fillStyle = '#fde68a';
+      ctx.beginPath(); ctx.roundRect(-12, 0, 24, 7, 2); ctx.fill(); ctx.stroke();
+      // 条纹遮阳篷
+      for (let s = 0; s < 5; s++) {
+        ctx.fillStyle = s % 2 === 0 ? '#ef4444' : '#fffdf8';
+        ctx.fillRect(-15 + s * 6, -12, 6, 7);
+      }
+      ctx.strokeRect(-15, -12, 30, 7);
+    } else if (b.type === 'windmill') {
+      ctx.fillStyle = '#fef3c7';
+      ctx.beginPath(); ctx.moveTo(-10, 7); ctx.lineTo(-6.5, -17); ctx.lineTo(6.5, -17); ctx.lineTo(10, 7); ctx.closePath(); ctx.fill(); ctx.stroke();
+      ctx.fillStyle = tColor;
+      ctx.beginPath(); ctx.arc(0, -17, 7.5, Math.PI, 0); ctx.closePath(); ctx.fill(); ctx.stroke();
+      ctx.save(); ctx.translate(0, -14); ctx.rotate(tNow * 1.4 + b.id);
+      for (let i = 0; i < 4; i++) {
+        ctx.rotate(Math.PI / 2);
+        ctx.fillStyle = '#fffbeb';
+        ctx.beginPath(); ctx.roundRect(0, -2.2, 17, 4.6, 1.5); ctx.fill(); ctx.stroke();
+      }
+      ctx.fillStyle = '#92400e'; ctx.beginPath(); ctx.arc(0, 0, 2.8, 0, Math.PI * 2); ctx.fill();
+      ctx.restore();
+    } else if (b.type === 'tavern') {
+      ctx.fillStyle = '#e6c29f';
+      ctx.beginPath(); ctx.roundRect(-15, -9, 30, 16, 3.5); ctx.fill(); ctx.stroke();
+      ctx.fillStyle = '#b91c1c';
+      ctx.beginPath(); ctx.moveTo(-19, -8); ctx.lineTo(0, -23); ctx.lineTo(19, -8); ctx.closePath(); ctx.fill(); ctx.stroke();
+      ctx.fillStyle = '#fef08a';
+      ctx.fillRect(-11, -3, 5.5, 5.5); ctx.strokeRect(-11, -3, 5.5, 5.5);
+      ctx.fillRect(5.5, -3, 5.5, 5.5); ctx.strokeRect(5.5, -3, 5.5, 5.5);
+      ctx.fillStyle = '#78350f';
+      ctx.beginPath(); ctx.roundRect(-3.5, -1, 7, 8, [3.5, 3.5, 0, 0]); ctx.fill(); ctx.stroke();
+    } else if (b.type === 'workshop') {
+      ctx.fillStyle = '#cbd5e1';
+      ctx.beginPath(); ctx.roundRect(-14, -8, 28, 15, 3); ctx.fill(); ctx.stroke();
+      ctx.fillStyle = '#64748b';
+      ctx.beginPath(); ctx.roundRect(-16, -13, 32, 6, 3); ctx.fill(); ctx.stroke();
+      ctx.fillStyle = '#b45309';
+      ctx.fillRect(7, -21, 5.5, 10); ctx.strokeRect(7, -21, 5.5, 10);
+    } else if (b.type === 'temple') {
+      ctx.fillStyle = '#f8fafc';
+      ctx.beginPath(); ctx.roundRect(-18, -10, 36, 17, 3.5); ctx.fill(); ctx.stroke();
+      ctx.fillStyle = '#38bdf8';
+      ctx.beginPath(); ctx.arc(0, -10, 15, Math.PI, 0); ctx.closePath(); ctx.fill(); ctx.stroke();
+      const fy = Math.sin(tNow * 3.2) * 2.8;
+      ctx.fillStyle = '#fde047';
+      ctx.beginPath(); ctx.moveTo(0, -34 + fy); ctx.lineTo(5, -27 + fy); ctx.lineTo(0, -20 + fy); ctx.lineTo(-5, -27 + fy); ctx.closePath(); ctx.fill(); ctx.stroke();
+    } else if (b.type === 'castle') {
+      // 宏伟石砌王国城堡（带飘扬旗帜）
+      ctx.fillStyle = '#e2e8f0';
+      ctx.beginPath(); ctx.roundRect(-22, -16, 44, 24, 3); ctx.fill(); ctx.stroke();
+      ctx.fillRect(-26, -24, 12, 32); ctx.strokeRect(-26, -24, 12, 32);
+      ctx.fillRect(14, -24, 12, 32); ctx.strokeRect(14, -24, 12, 32);
+      // 尖顶塔楼
+      ctx.fillStyle = tColor;
+      ctx.beginPath(); ctx.moveTo(-28, -24); ctx.lineTo(-20, -37); ctx.lineTo(-12, -24); ctx.closePath(); ctx.fill(); ctx.stroke();
+      ctx.beginPath(); ctx.moveTo(12, -24); ctx.lineTo(20, -37); ctx.lineTo(28, -24); ctx.closePath(); ctx.fill(); ctx.stroke();
+      // 城堡大门
+      ctx.fillStyle = '#78350f';
+      ctx.beginPath(); ctx.roundRect(-6, -4, 12, 12, [6, 6, 0, 0]); ctx.fill(); ctx.stroke();
+      // 飘扬旗帜
+      const wave = Math.sin(tNow * 6) * 2;
+      ctx.fillStyle = tColor;
+      ctx.beginPath(); ctx.moveTo(-20, -37); ctx.lineTo(-20, -47); ctx.lineTo(-10, -43 + wave); ctx.lineTo(-20, -40); ctx.closePath(); ctx.fill(); ctx.stroke();
+    }
+    ctx.restore();
+  }
+
+  function drawCartoonAnimal(a, tNow) {
+    const hop = Math.abs(Math.sin(tNow * 6 + a.id)) * (dist(a.x, a.y, a.tx, a.ty) > 3 ? 2.4 : 0.3);
+    ctx.save(); ctx.translate(a.x, a.y);
+    ctx.fillStyle = 'rgba(20, 35, 20, 0.22)';
+    ctx.beginPath(); ctx.ellipse(0, 4.5, 6, 2.5, 0, 0, Math.PI * 2); ctx.fill();
+    ctx.scale(a.facing, 1); ctx.translate(0, -hop);
+    ctx.strokeStyle = OUTLINE; ctx.lineWidth = 1.5;
+
+    if (a.kind === 'sheep') {
+      ctx.fillStyle = '#fffdf8';
+      ctx.beginPath(); ctx.arc(-3, 0, 4.4, 0, Math.PI * 2); ctx.arc(2.5, -1, 4.6, 0, Math.PI * 2); ctx.arc(0, -3.5, 4.2, 0, Math.PI * 2); ctx.fill(); ctx.stroke();
+      ctx.fillStyle = '#334155'; ctx.beginPath(); ctx.arc(5.5, -1.5, 2.8, 0, Math.PI * 2); ctx.fill(); ctx.stroke();
+      ctx.fillStyle = '#ffffff'; ctx.beginPath(); ctx.arc(6.5, -2, 0.9, 0, Math.PI * 2); ctx.fill();
+    } else if (a.kind === 'deer') {
+      ctx.fillStyle = '#d97706'; ctx.beginPath(); ctx.ellipse(0, 0, 6.5, 4, 0, 0, Math.PI * 2); ctx.fill(); ctx.stroke();
+      ctx.fillStyle = '#fef3c7'; ctx.beginPath(); ctx.arc(-2, -1, 1.1, 0, Math.PI * 2); ctx.arc(1, 0.5, 1.0, 0, Math.PI * 2); ctx.fill();
+      ctx.fillStyle = '#d97706'; ctx.beginPath(); ctx.arc(5.5, -4.8, 3.3, 0, Math.PI * 2); ctx.fill(); ctx.stroke();
+      ctx.beginPath(); ctx.moveTo(5, -7.8); ctx.lineTo(4, -11.5); ctx.moveTo(6.5, -7.8); ctx.lineTo(8, -11.5); ctx.stroke();
+    } else {
+      ctx.fillStyle = '#64748b'; ctx.beginPath(); ctx.ellipse(0, 0, 6.2, 3.6, 0, 0, Math.PI * 2); ctx.fill(); ctx.stroke();
+      ctx.beginPath(); ctx.arc(5.5, -3, 3.2, 0, Math.PI * 2); ctx.fill(); ctx.stroke();
+      ctx.fillStyle = '#fde047'; ctx.beginPath(); ctx.arc(6.5, -3.5, 1, 0, Math.PI * 2); ctx.fill();
+    }
+    ctx.restore();
+  }
+
+  // 中景轻量版卡通小人（0.48 <= zoom < 0.85，极速且依然超可爱！）
+  function drawCartoonHumanMidLOD(u) {
+    const tr = state.tribeMap.get(u.tribeId);
+    ctx.save(); ctx.translate(u.x, u.y);
+    ctx.fillStyle = 'rgba(20,15,10,0.22)';
+    ctx.beginPath(); ctx.ellipse(0, 4.5, 4.5, 2, 0, 0, Math.PI * 2); ctx.fill();
+    ctx.fillStyle = tr ? tr.color : '#fbbf24';
+    ctx.strokeStyle = OUTLINE; ctx.lineWidth = 1.4;
+    ctx.beginPath(); ctx.roundRect(-4.2, -3, 8.4, 7.5, 3); ctx.fill(); ctx.stroke();
+    ctx.fillStyle = u.skin;
+    ctx.beginPath(); ctx.arc(0, -7.5, 4.6, 0, Math.PI * 2); ctx.fill(); ctx.stroke();
+    ctx.restore();
+  }
+
+  // 近景高清 Q 版卡通小人（带眨眼、腮红、发型、帽子、手持职业道具！）
+  function drawCartoonHumanCore(c, u, tColor, tNow, isPortrait = false) {
+    const moving = !isPortrait && dist(u.x, u.y, u.targetX, u.targetY) > 4;
+    const walkPhase = moving ? Math.sin(tNow * 11 + u.id) : 0;
+    const bob = isPortrait ? 0 : Math.abs(walkPhase) * 1.9;
+    const scale = isPortrait ? 1 : (u.age < 12 ? 0.78 : 1.0);
+
+    c.save();
+    c.scale(scale, scale);
+    c.strokeStyle = OUTLINE;
+    c.lineWidth = isPortrait ? 2.2 : 1.6;
+
+    if (!isPortrait) {
+      c.fillStyle = 'rgba(30, 20, 10, 0.28)';
+      c.beginPath(); c.ellipse(0, 5.5, 5.5, 2.4, 0, 0, Math.PI * 2); c.fill();
+    }
+
+    c.translate(0, -bob);
+
+    if (!isPortrait) {
+      c.fillStyle = '#4a2e19';
+      c.beginPath(); c.arc(-2.5 + walkPhase * 1.9, 4.5, 1.8, 0, Math.PI * 2); c.fill();
+      c.beginPath(); c.arc(2.5 - walkPhase * 1.9, 4.5, 1.8, 0, Math.PI * 2); c.fill();
+    }
+
+    if (u.role === 'merchant') {
+      c.fillStyle = '#b45309';
+      c.beginPath(); c.roundRect(-7.8, -3.5, 5.2, 7.2, 2); c.fill(); c.stroke();
+    }
+
+    // 身体斗篷
+    c.fillStyle = tColor;
+    c.beginPath(); c.roundRect(-5, -3.5, 10, 8.2, 3.8); c.fill(); c.stroke();
+    c.fillStyle = '#fffdf8';
+    c.beginPath(); c.arc(0, -2.2, 2.2, 0, Math.PI); c.fill();
+
+    // 手持职业小道具
+    const roleMeta = ROLES[u.role] || ROLES.forager;
+    if (!isPortrait) {
+      if (roleMeta.tool === 'spear') {
+        c.strokeStyle = '#78350f'; c.lineWidth = 1.6;
+        c.beginPath(); c.moveTo(6.2, 4); c.lineTo(6.2, -13); c.stroke();
+        c.fillStyle = '#cbd5e1'; c.strokeStyle = OUTLINE; c.lineWidth = 1.1;
+        c.beginPath(); c.moveTo(4.5, -12); c.lineTo(6.2, -17); c.lineTo(7.9, -12); ctx.closePath(); c.fill(); c.stroke();
+      } else if (roleMeta.tool === 'hammer' || roleMeta.tool === 'pickaxe') {
+        c.strokeStyle = '#78350f'; c.lineWidth = 1.5;
+        c.beginPath(); c.moveTo(5.5, 2); c.lineTo(8.5, -6); c.stroke();
+        c.fillStyle = '#94a3b8'; c.fillRect(6.5, -7.5, 4.5, 2.5);
+      } else if (roleMeta.tool === 'lute') {
+        c.fillStyle = '#d97706'; c.strokeStyle = OUTLINE; c.lineWidth = 1.2;
+        c.beginPath(); c.arc(5.5, 0.5, 2.8, 0, Math.PI * 2); c.fill(); c.stroke();
+      }
+      c.strokeStyle = OUTLINE; c.lineWidth = 1.6;
+    }
+
+    // Q 版大圆头
+    c.fillStyle = u.skin;
+    c.beginPath(); c.arc(0, -8.5, 5.6, 0, Math.PI * 2); c.fill(); c.stroke();
+
+    // 发型
+    c.fillStyle = u.age > 62 ? '#e2e8f0' : u.hairColor;
+    if (u.hairStyle === 'pigtails') {
+      c.beginPath(); c.arc(-6, -8, 2.6, 0, Math.PI * 2); c.arc(6, -8, 2.6, 0, Math.PI * 2); c.fill(); c.stroke();
+    } else if (u.hairStyle === 'bun') {
+      c.beginPath(); c.arc(0, -14.8, 3, 0, Math.PI * 2); c.fill(); c.stroke();
+    }
+    c.beginPath(); c.arc(0, -9.2, 5.7, Math.PI * 1.05, Math.PI * 1.95); c.closePath(); c.fill(); c.stroke();
+
+    // 腮红与星星眼
+    const isSleeping = u.state === 'rest' && !isPortrait;
+    const isBlinking = u.blinkTimer < 0;
+    c.fillStyle = '#fda4af';
+    c.beginPath(); c.arc(-3.2, -7.2, 1.2, 0, Math.PI * 2); c.arc(3.2, -7.2, 1.2, 0, Math.PI * 2); c.fill();
+
+    if (isSleeping || isBlinking) {
+      c.strokeStyle = OUTLINE; c.lineWidth = 1.2;
+      c.beginPath(); c.moveTo(-3.2, -8.5); c.lineTo(-1.2, -8.5); c.moveTo(1.2, -8.5); c.lineTo(3.2, -8.5); c.stroke();
+    } else {
+      c.fillStyle = OUTLINE;
+      c.beginPath(); c.arc(-2.1, -8.5, 1.05, 0, Math.PI * 2); c.arc(2.1, -8.5, 1.05, 0, Math.PI * 2); c.fill();
+      c.fillStyle = '#ffffff';
+      c.beginPath(); c.arc(-2.4, -8.9, 0.4, 0, Math.PI * 2); c.arc(1.8, -8.9, 0.4, 0, Math.PI * 2); c.fill();
+    }
+
+    // 职业帽子
+    const hat = roleMeta.hat;
+    if (hat === 'crown') {
+      c.fillStyle = '#fbbf24';
+      c.beginPath(); c.moveTo(-4, -13.5); c.lineTo(-3, -17.5); c.lineTo(0, -15); c.lineTo(3, -17.5); c.lineTo(4, -13.5); c.closePath(); c.fill(); c.stroke();
+    } else if (hat === 'straw') {
+      c.fillStyle = '#fde047';
+      c.beginPath(); c.ellipse(0, -13, 8, 2.2, 0, 0, Math.PI * 2); c.fill(); c.stroke();
+      c.beginPath(); c.arc(0, -13.5, 4.2, Math.PI, 0); c.fill(); c.stroke();
+    } else if (hat === 'knight') {
+      c.fillStyle = '#cbd5e1';
+      c.beginPath(); c.arc(0, -11, 5.4, Math.PI, 0); c.fill(); c.stroke();
+      c.fillStyle = '#ef4444'; c.beginPath(); c.arc(0, -16.5, 1.8, 0, Math.PI * 2); c.fill();
+    } else if (hat === 'glasses') {
+      c.strokeStyle = '#334155'; c.lineWidth = 1.1;
+      c.beginPath(); c.arc(-2.1, -8.5, 1.8, 0, Math.PI * 2); c.arc(2.1, -8.5, 1.8, 0, Math.PI * 2); c.stroke();
+    } else if (hat === 'feather') {
+      c.fillStyle = '#f43f5e';
+      c.beginPath(); c.ellipse(3.5, -15, 2, 4.2, 0.5, 0, Math.PI * 2); c.fill(); c.stroke();
+    }
+
+    c.restore();
+  }
+
+  function drawCartoonHuman(u, tNow) {
+    const tribe = state.tribeMap.get(u.tribeId);
+    const tColor = tribe ? tribe.color : '#fbbf24';
+    const isSelected = u.id === state.selectedHumanId;
+
+    ctx.save(); ctx.translate(u.x, u.y);
+    if (isSelected) {
+      ctx.strokeStyle = '#fde047'; ctx.lineWidth = 2.6;
+      ctx.beginPath(); ctx.arc(0, -3, 14 + Math.sin(tNow * 6) * 2, 0, Math.PI * 2); ctx.stroke();
+    }
+    if (u.blessed) {
+      ctx.fillStyle = 'rgba(253, 224, 71, 0.30)';
+      ctx.beginPath(); ctx.arc(0, -4, 11.5, 0, Math.PI * 2); ctx.fill();
+    }
+
+    drawCartoonHumanCore(ctx, u, tColor, tNow, false);
+
+    if (u.bubbleTimer > 0 && (u.bubble || u.bubbleText) && (camera.zoom > 1.05 || isSelected)) {
+      const showText = u.bubbleText && (camera.zoom > 1.25 || isSelected);
+      const content = showText ? `${u.bubble ? u.bubble + ' ' : ''}${u.bubbleText}` : (u.bubble || '💬');
+      ctx.font = '700 10px Inter, sans-serif';
+      const tw = ctx.measureText(content).width + 12;
+      const bh = 18, by = -35;
+      ctx.fillStyle = '#fffdf8'; ctx.strokeStyle = OUTLINE; ctx.lineWidth = 1.4;
+      ctx.beginPath(); ctx.roundRect(-tw / 2, by, tw, bh, 8); ctx.fill(); ctx.stroke();
+      ctx.beginPath(); ctx.moveTo(-3, by + bh); ctx.lineTo(0, by + bh + 4); ctx.lineTo(3, by + bh); ctx.fill(); ctx.stroke();
+      ctx.fillStyle = '#3c2a1e'; ctx.textAlign = 'center';
+      ctx.fillText(content, 0, by + 12.5);
+    } else if (camera.zoom > 1.55 || isSelected) {
+      ctx.font = '700 9.5px Inter, sans-serif'; ctx.textAlign = 'center';
+      const tw = ctx.measureText(u.name).width + 10;
+      ctx.fillStyle = isSelected ? '#fde047' : 'rgba(255, 250, 240, 0.9)';
+      ctx.strokeStyle = OUTLINE; ctx.lineWidth = 1.2;
+      ctx.beginPath(); ctx.roundRect(-tw / 2, -29, tw, 14, 6); ctx.fill(); ctx.stroke();
+      ctx.fillStyle = '#3c2a1e'; ctx.fillText(u.name, 0, -19);
+    }
+    ctx.restore();
+  }
+
+  function renderWeatherOverlay(w, h, tNow) {
+    const wid = WEATHERS[state.weatherIdx].id;
+    if (wid === 'clear') return;
+    ctx.save();
+    if (wid === 'rain' || wid === 'storm') {
+      ctx.strokeStyle = wid === 'storm' ? 'rgba(224, 242, 254, 0.55)' : 'rgba(224, 242, 254, 0.38)';
+      ctx.lineWidth = 1.5;
+      state.weatherDrops.forEach(d => {
+        const rx = ((d.x * w + tNow * 140 * d.speed) % w + w) % w;
+        const ry = ((d.y * h + tNow * 520 * d.speed) % h + h) % h;
+        ctx.beginPath(); ctx.moveTo(rx, ry); ctx.lineTo(rx - 4, ry + d.len); ctx.stroke();
+      });
+    } else if (wid === 'snow') {
+      ctx.fillStyle = 'rgba(255, 255, 255, 0.85)';
+      state.weatherDrops.forEach(d => {
+        const sx = ((d.x * w + Math.sin(tNow + d.y * 10) * 30) % w + w) % w;
+        const sy = ((d.y * h + tNow * 70 * d.speed) % h + h) % h;
+        ctx.beginPath(); ctx.arc(sx, sy, 2.5, 0, Math.PI * 2); ctx.fill();
+      });
+    } else if (wid === 'meteor_shower') {
+      ctx.strokeStyle = 'rgba(253, 224, 71, 0.8)'; ctx.lineWidth = 2.2;
+      for (let i = 0; i < 6; i++) {
+        const p = (tNow * 0.45 + i * 0.19) % 1;
+        const sx = ((i * 213 + p * 380) % (w + 100)) - 50;
+        const sy = p * h * 0.75;
+        ctx.beginPath(); ctx.moveTo(sx - 30, sy - 20); ctx.lineTo(sx, sy); ctx.stroke();
+      }
+    }
+    ctx.restore();
+  }
+
+  // =========================================================
+  // 11. UI 更新：HUD、编年史、右侧洞察面板
+  // =========================================================
+  function updateHUD() {
+    const s = SEASONS[state.seasonIdx];
+    const w = WEATHERS[state.weatherIdx];
+    document.getElementById('hudSeasonIcon').textContent = s.icon;
+    document.getElementById('hudDate').textContent = `第 ${state.year} 年 · ${s.name}`;
+    document.getElementById('hudTimeIcon').textContent =
+      (state.dayTime < 0.22 || state.dayTime > 0.80) ? '🌙' :
+      (state.dayTime < 0.30 || state.dayTime > 0.70) ? '🌅' : '☀️';
+    document.getElementById('hudWeather').textContent = `${w.icon} ${w.name}`;
+    document.getElementById('hudPop').textContent = state.humans.length.toLocaleString();
+    let activeTribes = 0;
+    state.tribes.forEach(t => { if ((state.tribePopCounts.get(t.id) || 0) > 0) activeTribes++; });
+    document.getElementById('hudTribes').textContent = activeTribes;
+    document.getElementById('hudBuildings').textContent = state.buildings.length;
+    document.getElementById('hudAnimals').textContent = state.animals.length;
+    document.getElementById('hudZoomLabel').textContent = `${Math.round(camera.zoom * 100)}%`;
+  }
+
+  function renderChronicle() {
+    const list = document.getElementById('chronicleList');
+    const items = state.chronicle.filter(item => {
+      if (state.chronicleFilter === 'all') return true;
+      if (state.chronicleFilter === 'life') return item.category === 'life';
+      return item.category !== 'life';
+    });
+    if (items.length === 0) {
+      list.innerHTML = `<div class="text-[#8a6d54] text-center py-6 font-medium">暂无相关记录</div>`;
+      return;
+    }
+    list.innerHTML = items.map(item => `
+      <button class="chronicle-item toon-card w-full text-left p-2.5 rounded-xl hover:bg-amber-50 transition flex items-start gap-2" data-cid="${item.id}">
+        <span class="text-base leading-tight mt-0.5 shrink-0">${item.icon}</span>
+        <div class="min-w-0 flex-1">
+          <div class="text-[10px] text-amber-700 font-bold">${item.timeStr}</div>
+          <div class="text-[#3c2a1e] font-medium leading-snug mt-0.5 break-words">${item.text}</div>
+        </div>
+      </button>
+    `).join('');
+
+    list.querySelectorAll('.chronicle-item').forEach(btn => {
+      btn.addEventListener('click', () => {
+        const ev = state.chronicle.find(c => c.id === Number(btn.dataset.cid));
+        if (!ev || !ev.focus) return;
+        SoundFX.play('click');
+        camera.x = ev.focus.x; camera.y = ev.focus.y;
+        camera.zoom = Math.max(camera.zoom, 1.35);
+        if (ev.focus.humanId && state.humans.some(h => h.id === ev.focus.humanId)) {
+          state.selectedHumanId = ev.focus.humanId; state.selectedTribeId = null; renderInspector();
+        } else if (ev.focus.tribeId) {
+          state.selectedTribeId = ev.focus.tribeId; state.selectedHumanId = null; renderInspector();
+        }
+      });
+    });
+  }
+
+  function renderInspector() {
+    const body = document.getElementById('inspectorBody');
+    const title = document.getElementById('inspectorTitle');
+    const icon = document.getElementById('inspectorIcon');
+    const btnBack = document.getElementById('btnBackOverview');
+    const btnFollow = document.getElementById('btnFollowToggle');
+
+    if (state.selectedHumanId) {
+      const h = state.humans.find(u => u.id === state.selectedHumanId);
+      if (!h) { state.selectedHumanId = null; renderInspector(); return; }
+      const tribe = state.tribeMap.get(h.tribeId);
+      const role = ROLES[h.role] || ROLES.forager;
+      const partner = h.partnerId ? state.humans.find(u => u.id === h.partnerId) : null;
+
+      icon.textContent = role.icon;
+      title.textContent = '生命透视';
+      btnBack.classList.remove('hidden');
+      btnFollow.classList.remove('hidden');
+      btnFollow.textContent = state.followSelected ? '🎯 跟随中' : '🎯 跟随';
+      btnFollow.className = state.followSelected
+        ? 'text-[11px] px-2.5 py-0.5 rounded-full bg-amber-400 text-[#451a03] border border-[#5c3d28] font-bold transition'
+        : 'text-[11px] px-2.5 py-0.5 rounded-full bg-sky-200 text-sky-900 border border-[#5c3d28] font-bold hover:bg-sky-300 transition';
+
+      const bar = (label, val, color) => `
+        <div>
+          <div class="flex justify-between text-[11px] mb-0.5 font-semibold">
+            <span class="text-[#7a5b42]">${label}</span>
+            <span class="text-[#3c2a1e] tabular-nums">${Math.round(val)}%</span>
+          </div>
+          <div class="w-full h-2 bg-[#efe2ce] rounded-full overflow-hidden border border-[#d6bfa3]">
+            <div class="h-full rounded-full ${color}" style="width:${clamp(val, 0, 100)}%"></div>
+          </div>
+        </div>
+      `;
+
+      body.innerHTML = `
+        <div class="toon-card p-3 rounded-2xl space-y-2">
+          <div class="flex items-center gap-3">
+            <canvas id="portraitCanvas" width="76" height="76" class="w-16 h-16 rounded-2xl bg-gradient-to-b from-sky-100 to-emerald-100 border-2 border-[#5c3d28] shrink-0"></canvas>
+            <div class="min-w-0 flex-1">
+              <div class="flex items-center gap-1.5 flex-wrap">
+                <span class="font-extrabold text-sm text-[#3c2a1e]">${h.name}</span>
+                ${h.blessed ? '<span class="text-[10px] px-1.5 py-0.5 rounded-full bg-amber-300 text-[#451a03] font-bold border border-[#5c3d28]">✨ 神选</span>' : ''}
+              </div>
+              <div class="text-[11px] text-[#7a5b42] font-semibold mt-0.5">
+                ${h.gender === 'M' ? '男' : '女'} · ${Math.floor(h.age)} 岁 · ${role.icon} ${role.name}
+              </div>
+              ${tribe ? `<div class="mt-1 inline-flex items-center gap-1 text-[10px] px-2 py-0.5 rounded-full font-bold text-[#3c2a1e] border border-[#c8ae8d]" style="background:${tribe.color}33">🏰 ${tribe.name}</div>` : ''}
+            </div>
+          </div>
+          <div class="text-[11px] px-2.5 py-1.5 rounded-xl bg-amber-50 text-[#5c3d28] border border-amber-200 font-medium">💭 “${h.thought}”</div>
+          <div class="flex flex-wrap gap-1.5">
+            ${h.traits.map(t => `<span class="text-[11px] px-2 py-0.5 rounded-full bg-[#f5ebd9] text-[#4a2e19] border border-[#d6bfa3] font-semibold" title="${t.desc}">${t.icon} ${t.name}</span>`).join('')}
+          </div>
+        </div>
+
+        <div class="toon-card p-3 rounded-2xl space-y-1.5">
+          ${bar('生命健康', h.health, 'bg-emerald-400')}
+          ${bar('饱食状态', h.hunger, 'bg-amber-400')}
+          ${bar('心情愉悦', h.mood, 'bg-pink-400')}
+          ${bar('神明信仰', h.faith, 'bg-sky-400')}
+        </div>
+
+        <div class="toon-card p-2.5 rounded-2xl space-y-1 text-[11px] font-semibold">
+          <div class="flex justify-between items-center">
+            <span class="text-[#7a5b42]">伴侣</span>
+            ${partner ? `<button id="jumpPartner" class="text-rose-600 hover:underline font-bold">❤️ ${partner.name}</button>` : '<span class="text-[#9e8068]">单身</span>'}
+          </div>
+          <div class="flex justify-between"><span class="text-[#7a5b42]">子女</span><span class="text-[#3c2a1e]">${h.childrenIds.length} 位</span></div>
+          <div class="flex justify-between"><span class="text-[#7a5b42]">社交往来</span><span class="text-[#3c2a1e]">${h.friendsCount} 次畅聊</span></div>
+        </div>
+
+        <div class="grid grid-cols-2 gap-2">
+          <button id="actBlessOne" class="toon-btn py-1.5 rounded-xl bg-amber-300 hover:bg-amber-200 text-[#451a03] font-extrabold">✨ 赐予神恩</button>
+          <button id="actInspireOne" class="toon-btn py-1.5 rounded-xl bg-sky-300 hover:bg-sky-200 text-[#0c4a6e] font-extrabold">💡 托梦启迪</button>
+        </div>
+
+        <div class="space-y-1.5">
+          <div class="text-[11px] font-extrabold text-[#7a5b42]">📖 人生记忆录</div>
+          <div class="space-y-1">
+            ${h.biography.map(b => `<div class="p-2 rounded-xl bg-[#fffdf8] border border-[#e2d0b9] text-[11px] text-[#4a2e19] leading-relaxed font-medium">${b}</div>`).join('')}
+          </div>
+        </div>
+      `;
+
+      const pCanvas = document.getElementById('portraitCanvas');
+      if (pCanvas) {
+        const pCtx = pCanvas.getContext('2d');
+        pCtx.clearRect(0, 0, 76, 76);
+        pCtx.save(); pCtx.translate(38, 56); pCtx.scale(2.55, 2.55);
+        drawCartoonHumanCore(pCtx, h, tribe ? tribe.color : '#fbbf24', performance.now() * 0.001, true);
+        pCtx.restore();
+      }
+      if (partner) {
+        const jp = document.getElementById('jumpPartner');
+        if (jp) jp.addEventListener('click', () => { state.selectedHumanId = partner.id; camera.x = partner.x; camera.y = partner.y; renderInspector(); });
+      }
+      document.getElementById('actBlessOne').addEventListener('click', () => {
+        h.health = 100; h.hunger = 100; h.mood = 100; h.faith = 100;
+        if (!h.blessed) { h.blessed = true; h.maxAge += 25; }
+        addBio(h, '获得了苍穹之神的专属赐福！'); setBubble(h, '✨', '好温暖！', 4);
+        SoundFX.play('bless'); spawnParticles(h.x, h.y, '#fde047', 22, 55, 1.1, 3.8);
+        showToast(`已赐福 ${h.name}！`); renderInspector();
+      });
+      document.getElementById('actInspireOne').addEventListener('click', () => {
+        if (tribe) tribe.tech += 30;
+        h.mood = 100; h.thought = '在梦中看到了星辰运转的秘密！';
+        addBio(h, '在梦境中获得神明启迪，灵感大发。'); setBubble(h, '💡', '我明白了！', 4);
+        SoundFX.play('inspire'); spawnParticles(h.x, h.y, '#38bdf8', 20, 50, 1.0, 3.5);
+        showToast(`已向 ${h.name} 托梦，部落科技 +30！`); renderInspector();
+      });
+      return;
+    }
+
+    if (state.selectedTribeId) {
+      const tribe = state.tribeMap.get(state.selectedTribeId);
+      if (!tribe) { state.selectedTribeId = null; renderInspector(); return; }
+      const pop = state.tribePopCounts.get(tribe.id) || 0;
+      const sampleMembers = state.humans.filter(u => u.tribeId === tribe.id).slice(0, 30);
+      const blds = state.buildings.filter(b => b.tribeId === tribe.id).length;
+      const era = ERAS[tribe.eraIdx];
+      const nextEra = ERAS[tribe.eraIdx + 1];
+
+      icon.textContent = era.icon; title.textContent = tribe.name;
+      btnBack.classList.remove('hidden'); btnFollow.classList.add('hidden');
+
+      body.innerHTML = `
+        <div class="toon-card p-3 rounded-2xl space-y-2">
+          <div class="flex items-center justify-between">
+            <span class="font-extrabold text-sm flex items-center gap-1.5">
+              <span class="w-3 h-3 rounded-full border border-[#5c3d28]" style="background:${tribe.color}"></span>
+              ${tribe.name}
+            </span>
+            <span class="text-[11px] px-2 py-0.5 rounded-full bg-amber-100 text-amber-900 font-bold border border-amber-300">${era.icon} ${era.name}</span>
+          </div>
+          <div class="grid grid-cols-4 gap-1.5 text-center text-[11px]">
+            <div class="p-1.5 rounded-xl bg-[#f8efe0]"><div class="text-[10px] text-[#7a5b42]">人口</div><div class="font-extrabold">${pop.toLocaleString()}</div></div>
+            <div class="p-1.5 rounded-xl bg-[#f8efe0]"><div class="text-[10px] text-[#7a5b42]">建筑</div><div class="font-extrabold">${blds}</div></div>
+            <div class="p-1.5 rounded-xl bg-[#f8efe0]"><div class="text-[10px] text-[#7a5b42]">金币</div><div class="font-extrabold text-amber-700">${Math.floor(tribe.gold)}</div></div>
+            <div class="p-1.5 rounded-xl bg-[#f8efe0]"><div class="text-[10px] text-[#7a5b42]">信仰</div><div class="font-extrabold text-sky-700">${Math.round(tribe.faith)}</div></div>
+          </div>
+          ${nextEra ? `
+            <div>
+              <div class="flex justify-between text-[10px] text-[#7a5b42] font-bold mb-1">
+                <span>距离 ${nextEra.name}</span><span>${Math.floor(tribe.tech)} / ${nextEra.minTech}</span>
+              </div>
+              <div class="w-full h-2 bg-[#efe2ce] rounded-full overflow-hidden border border-[#d6bfa3]">
+                <div class="h-full bg-sky-400 rounded-full" style="width:${clamp((tribe.tech / nextEra.minTech) * 100, 0, 100)}%"></div>
+              </div>
+            </div>` : `<div class="text-[11px] text-amber-700 font-bold text-center">✨ 已抵达星辉奇境时代！</div>`}
+        </div>
+
+        <div class="space-y-1.5">
+          <div class="text-[11px] font-extrabold text-[#7a5b42]">👥 城邦居民代表 (${pop.toLocaleString()}人)</div>
+          <div class="space-y-1 max-h-48 overflow-y-auto custom-scroll pr-1">
+            ${sampleMembers.map(m => {
+              const r = ROLES[m.role] || ROLES.forager;
+              return `
+                <button class="pick-human toon-card w-full flex items-center justify-between p-2 rounded-xl hover:bg-amber-50 transition" data-hid="${m.id}">
+                  <span class="text-[#3c2a1e] font-bold">${r.icon} ${m.name} ${m.blessed ? '✨' : ''}</span>
+                  <span class="text-[11px] text-[#7a5b42] font-medium">${Math.floor(m.age)}岁 · ${r.name}</span>
+                </button>`;
+            }).join('')}
+          </div>
+        </div>
+      `;
+
+      body.querySelectorAll('.pick-human').forEach(btn => {
+        btn.addEventListener('click', () => {
+          const u = state.humans.find(x => x.id === Number(btn.dataset.hid));
+          if (!u) return;
+          SoundFX.play('click');
+          state.selectedHumanId = u.id; state.selectedTribeId = null;
+          camera.x = u.x; camera.y = u.y; camera.zoom = Math.max(camera.zoom, 1.55);
+          renderInspector();
+        });
+      });
+      return;
+    }
+
+    // 默认世界总览
+    icon.textContent = '🌐'; title.textContent = '世界总览';
+    btnBack.classList.add('hidden'); btnFollow.classList.add('hidden');
+
+    const activeTribes = state.tribes
+      .map(t => ({ tribe: t, pop: state.tribePopCounts.get(t.id) || 0 }))
+      .filter(x => x.pop > 0)
+      .sort((a, b) => b.pop - a.pop);
+
+    const hist = state.popHistory.length > 1 ? state.popHistory : [state.humans.length, state.humans.length];
+    const maxP = Math.max(100, ...hist);
+    const pts = hist.map((v, i) => `${((i / Math.max(1, hist.length - 1)) * 240).toFixed(1)},${(40 - (v / maxP) * 34).toFixed(1)}`).join(' ');
+
+    body.innerHTML = `
+      <div class="toon-card p-2.5 rounded-2xl space-y-1">
+        <div class="flex items-center justify-between text-[11px]">
+          <span class="text-[#7a5b42] font-bold">万里大陆总人口</span>
+          <span class="text-amber-700 font-extrabold tabular-nums">${state.humans.length.toLocaleString()} / 15,000</span>
+        </div>
+        <svg viewBox="0 0 240 44" class="w-full h-10 overflow-visible">
+          <polyline fill="none" stroke="#f59e0b" stroke-width="3" stroke-linecap="round" stroke-linejoin="round" points="${pts}" />
+        </svg>
+      </div>
+
+      <div class="space-y-1.5">
+        <div class="text-[11px] font-extrabold text-[#7a5b42]">🏰 活跃王国势力 (${activeTribes.length})</div>
+        <div class="space-y-1.5">
+          ${activeTribes.map(({ tribe, pop }) => `
+            <button class="pick-tribe toon-card w-full p-2 rounded-xl hover:bg-amber-50 transition text-left space-y-0.5" data-tid="${tribe.id}">
+              <div class="flex items-center justify-between">
+                <span class="font-extrabold text-xs flex items-center gap-1.5 text-[#3c2a1e]">
+                  <span class="w-2.5 h-2.5 rounded-full border border-[#5c3d28]" style="background:${tribe.color}"></span>
+                  ${tribe.name}
+                </span>
+                <span class="text-[10px] font-bold text-amber-800">${ERAS[tribe.eraIdx].icon} ${ERAS[tribe.eraIdx].name}</span>
+              </div>
+              <div class="flex items-center justify-between text-[10.5px] text-[#7a5b42] font-semibold">
+                <span>👥 ${pop.toLocaleString()} 人</span>
+                <span>🍞 ${Math.floor(tribe.food)} · 🪵 ${Math.floor(tribe.wood)} · 💰 ${Math.floor(tribe.gold)}</span>
+              </div>
+            </button>
+          `).join('')}
+        </div>
+      </div>
+
+      <div class="p-2.5 rounded-xl bg-amber-100/80 border-2 border-amber-300 text-[11px] text-[#5c3d28] leading-relaxed font-medium">
+        <div class="font-extrabold text-[#451a03]">✨ 万人史诗玩法提示</div>
+        <div>• 点击底部「👥 +500人」可瞬间降下创世洪流，轻松体验上万人同图演进！</div>
+        <div>• 滚轮可从万里全图平滑放大到 Q 版小人的眨眼与工具细节</div>
+      </div>
+    `;
+
+    body.querySelectorAll('.pick-tribe').forEach(btn => {
+      btn.addEventListener('click', () => {
+        const t = state.tribeMap.get(Number(btn.dataset.tid));
+        if (!t) return;
+        SoundFX.play('click');
+        state.selectedTribeId = t.id; state.selectedHumanId = null;
+        camera.x = t.x; camera.y = t.y; camera.zoom = Math.max(camera.zoom, 1.15);
+        renderInspector();
+      });
+    });
+  }
+
+  // =========================================================
+  // 12. 交互控制绑定（含小地图点击/拖拽传送）
+  // =========================================================
+  function fitCameraToScreen() {
+    const w = canvas.clientWidth || window.innerWidth;
+    const h = canvas.clientHeight || window.innerHeight;
+    camera.zoom = clamp(Math.min(w / WORLD_W, h / WORLD_H) * 0.96, camera.minZoom, 0.45);
+  }
+
+  // 小地图点击与拖拽传送镜头
+  let miniDragging = false;
+  function jumpFromMinimap(e) {
+    const rect = miniCanvas.getBoundingClientRect();
+    const rx = clamp((e.clientX - rect.left) / rect.width, 0, 1);
+    const ry = clamp((e.clientY - rect.top) / rect.height, 0, 1);
+    camera.x = rx * WORLD_W;
+    camera.y = ry * WORLD_H;
+    state.followSelected = false;
+  }
+  miniCanvas.addEventListener('pointerdown', (e) => { miniDragging = true; miniCanvas.setPointerCapture(e.pointerId); jumpFromMinimap(e); SoundFX.play('click'); });
+  miniCanvas.addEventListener('pointermove', (e) => { if (miniDragging) jumpFromMinimap(e); });
+  miniCanvas.addEventListener('pointerup', () => { miniDragging = false; });
+
+  canvas.addEventListener('pointerdown', (e) => {
+    SoundFX.init();
+    canvas.setPointerCapture(e.pointerId);
+    camera.lastX = e.clientX; camera.lastY = e.clientY; camera.dragMoved = false;
+    const isBrush = ['forest', 'flower', 'raise', 'water', 'spawn_human', 'spawn_animal'].includes(state.activeTool);
+    if (e.button === 0 && isBrush) {
+      camera.painting = true;
+      const wp = screenToWorld(e.clientX, e.clientY);
+      applyGodPower(wp.x, wp.y, false);
+    } else {
+      camera.isDragging = true;
+      canvas.classList.add('dragging');
+    }
+  });
+
+  canvas.addEventListener('pointermove', (e) => {
+    const dx = e.clientX - camera.lastX, dy = e.clientY - camera.lastY;
+    if (Math.hypot(dx, dy) > 4) camera.dragMoved = true;
+    if (camera.isDragging) {
+      camera.x = clamp(camera.x - dx / camera.zoom, 0, WORLD_W);
+      camera.y = clamp(camera.y - dy / camera.zoom, 0, WORLD_H);
+      state.followSelected = false;
+    } else if (camera.painting && Math.hypot(dx, dy) > 14) {
+      const wp = screenToWorld(e.clientX, e.clientY);
+      applyGodPower(wp.x, wp.y, true);
+    }
+    camera.lastX = e.clientX; camera.lastY = e.clientY;
+  });
+
+  canvas.addEventListener('pointerup', (e) => {
+    if (!camera.dragMoved && !camera.painting && e.button === 0) {
+      const wp = screenToWorld(e.clientX, e.clientY);
+      applyGodPower(wp.x, wp.y, false);
+    }
+    camera.isDragging = false; camera.painting = false;
+    canvas.classList.remove('dragging');
+  });
+
+  canvas.addEventListener('wheel', (e) => {
+    e.preventDefault();
+    camera.zoom = clamp(camera.zoom * (e.deltaY < 0 ? 1.14 : 0.88), camera.minZoom, camera.maxZoom);
+  }, { passive: false });
+
+  const toolBtns = document.querySelectorAll('.tool-btn');
+  function selectTool(toolName) {
+    state.activeTool = toolName;
+    toolBtns.forEach(b => b.classList.toggle('active', b.dataset.tool === toolName));
+    canvas.classList.toggle('tool-active', toolName !== 'inspect');
+    SoundFX.play('click');
+  }
+  toolBtns.forEach(btn => btn.addEventListener('click', () => selectTool(btn.dataset.tool)));
+
+  function setSpeed(sp, paused = false) {
+    state.paused = paused;
+    if (!paused) state.speed = sp;
+    [
+      ['btnPause', state.paused],
+      ['btnSpeed1', !state.paused && state.speed === 1],
+      ['btnSpeed2', !state.paused && state.speed === 2],
+      ['btnSpeed5', !state.paused && state.speed === 5]
+    ].forEach(([id, active]) => {
+      document.getElementById(id).className = active
+        ? 'px-2 py-1 rounded-lg text-xs font-extrabold bg-amber-400 text-[#451a03] shadow-sm transition'
+        : 'px-2 py-1 rounded-lg text-xs font-bold text-[#5c3d28] hover:bg-amber-200/70 transition';
+    });
+    SoundFX.play('click');
+  }
+  document.getElementById('btnPause').addEventListener('click', () => setSpeed(state.speed, !state.paused));
+  document.getElementById('btnSpeed1').addEventListener('click', () => setSpeed(1, false));
+  document.getElementById('btnSpeed2').addEventListener('click', () => setSpeed(2, false));
+  document.getElementById('btnSpeed5').addEventListener('click', () => setSpeed(5, false));
+
+  document.getElementById('btnSound').addEventListener('click', () => {
+    SoundFX.enabled = !SoundFX.enabled;
+    document.getElementById('btnSound').textContent = SoundFX.enabled ? '🔊' : '🔇';
+    if (SoundFX.enabled) SoundFX.play('click');
+  });
+
+  const chroniclePanel = document.getElementById('chroniclePanel');
+  const inspectorPanel = document.getElementById('inspectorPanel');
+  if (window.innerWidth < 920) chroniclePanel.classList.add('hidden');
+  if (window.innerWidth < 680) inspectorPanel.classList.add('hidden');
+  document.getElementById('btnToggleChronicle').addEventListener('click', () => { chroniclePanel.classList.toggle('hidden'); SoundFX.play('click'); });
+  document.getElementById('btnToggleInspector').addEventListener('click', () => { inspectorPanel.classList.toggle('hidden'); SoundFX.play('click'); });
+
+  function setChronicleFilter(f) {
+    state.chronicleFilter = f;
+    [['filterAll', 'all'], ['filterLife', 'life'], ['filterWorld', 'world']].forEach(([id, val]) => {
+      document.getElementById(id).className = f === val
+        ? 'text-[11px] px-2 py-0.5 rounded-full bg-amber-400 text-[#451a03] font-bold border border-[#5c3d28]'
+        : 'text-[11px] px-2 py-0.5 rounded-full text-[#6e5038] hover:bg-amber-200/60 font-semibold';
+    });
+    renderChronicle();
+  }
+  document.getElementById('filterAll').addEventListener('click', () => setChronicleFilter('all'));
+  document.getElementById('filterLife').addEventListener('click', () => setChronicleFilter('life'));
+  document.getElementById('filterWorld').addEventListener('click', () => setChronicleFilter('world'));
+  document.getElementById('btnClearLog').addEventListener('click', () => { state.chronicle = []; renderChronicle(); });
+
+  document.getElementById('btnBackOverview').addEventListener('click', () => {
+    state.selectedHumanId = null; state.selectedTribeId = null; state.followSelected = false; renderInspector();
+  });
+  document.getElementById('btnFollowToggle').addEventListener('click', () => {
+    state.followSelected = !state.followSelected; renderInspector();
+  });
+
+  document.getElementById('btnZoomIn').addEventListener('click', () => { camera.zoom = clamp(camera.zoom * 1.28, camera.minZoom, camera.maxZoom); });
+  document.getElementById('btnZoomOut').addEventListener('click', () => { camera.zoom = clamp(camera.zoom * 0.78, camera.minZoom, camera.maxZoom); });
+  document.getElementById('btnCenterMap').addEventListener('click', () => {
+    state.followSelected = false; camera.x = WORLD_W / 2; camera.y = WORLD_H / 2; fitCameraToScreen();
+  });
+
+  let chosenPreset = 'archipelago';
+  const modal = document.getElementById('newWorldModal');
+  document.getElementById('btnNewWorld').addEventListener('click', () => { modal.classList.remove('hidden'); modal.classList.add('flex'); });
+  document.getElementById('btnCancelNewWorld').addEventListener('click', () => { modal.classList.add('hidden'); modal.classList.remove('flex'); });
+  document.querySelectorAll('.preset-btn').forEach(btn => {
+    btn.addEventListener('click', () => {
+      chosenPreset = btn.dataset.preset;
+      document.querySelectorAll('.preset-btn').forEach(b => {
+        const active = b.dataset.preset === chosenPreset;
+        b.classList.toggle('border-amber-500', active);
+        b.classList.toggle('bg-amber-100/80', active);
+      });
+    });
+  });
+  document.getElementById('btnConfirmNewWorld').addEventListener('click', () => {
+    modal.classList.add('hidden'); modal.classList.remove('flex');
+    generateWorld(chosenPreset);
+    SoundFX.play('bless');
+    showToast('🌍 全新万里绘本大陆已诞生！');
+  });
+
+  window.addEventListener('keydown', (e) => {
+    if (e.code === 'Space') { e.preventDefault(); setSpeed(state.speed, !state.paused); }
+    const keyMap = {
+      Digit1: 'inspect', Digit2: 'spawn_human', Digit3: 'spawn_animal',
+      Digit4: 'forest', Digit5: 'bless', Digit6: 'love',
+      Digit7: 'inspire', Digit8: 'weather', Digit9: 'lightning'
+    };
+    if (keyMap[e.code]) selectTool(keyMap[e.code]);
+  });
+
+  window.addEventListener('resize', () => render());
+
+  // =========================================================
+  // 13. 主循环
+  // =========================================================
+  let lastFrame = 0;
+  let uiRefreshAcc = 0;
+
+  function loop(ts) {
+    if (!lastFrame) lastFrame = ts;
+    const dt = Math.min(0.05, (ts - lastFrame) / 1000);
+    lastFrame = ts;
+
+    updateSimulation(dt);
+    render();
+
+    uiRefreshAcc += dt;
+    if (uiRefreshAcc >= 0.75) {
+      uiRefreshAcc = 0;
+      updateHUD();
+      renderInspector();
+    }
+    requestAnimationFrame(loop);
+  }
+
+  window.onload = () => {
+    generateWorld('archipelago');
+    requestAnimationFrame(loop);
+  };
+})();
+</script>
+</body>
+</html>

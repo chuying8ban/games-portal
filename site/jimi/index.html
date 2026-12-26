@@ -1,0 +1,1898 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover" />
+  <title>神人基米斗 · 幸福镇街头霸主</title>
+  <script src="https://cdn.tailwindcss.com/3.4.17"></script>
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+  <style>
+    * { box-sizing: border-box; user-select: none; -webkit-user-select: none; }
+    input, textarea, select { user-select: text; -webkit-user-select: text; }
+    html, body {
+      margin: 0; padding: 0; width: 100%; height: 100%; overflow: hidden;
+      font-family: "PingFang SC", "Microsoft YaHei", "Inter", system-ui, sans-serif;
+      background: #1c1917;
+      color: #fef3c7;
+      overscroll-behavior: none;
+      touch-action: manipulation;
+    }
+    #app-stage {
+      position: fixed; inset: 0; width: 100%; height: 100%; overflow: hidden;
+    }
+    #game-container {
+      position: absolute; inset: 0; width: 100%; height: 100%;
+    }
+    canvas { touch-action: none; display: block; width: 100%; height: 100%; }
+    .touch-pad { touch-action: none; }
+
+    /* Built-in 90-degree software landscape mode when phone/app is locked to portrait */
+    body.css-landscape #app-stage {
+      position: fixed; top: 0; left: 0;
+      width: 100vh; height: 100vw;
+      transform: rotate(90deg) translateY(-100%);
+      transform-origin: top left;
+    }
+
+    #portrait-lock-overlay { display: none; }
+    @media (orientation: portrait) and (max-width: 900px) {
+      body:not(.bypass-portrait):not(.css-landscape) #portrait-lock-overlay { display: flex; }
+    }
+    @keyframes phoneRotate {
+      0%, 15% { transform: rotate(0deg); }
+      45%, 70% { transform: rotate(-90deg); }
+      90%, 100% { transform: rotate(0deg); }
+    }
+    .animate-phone-rotate { animation: phoneRotate 2.2s ease-in-out infinite; }
+
+    .wood-panel {
+      background: rgba(34, 26, 20, 0.92);
+      border: 2px solid #d99b4e;
+      box-shadow: 0 4px 14px rgba(0,0,0,0.45);
+    }
+    .paper-panel {
+      background: #fcf4e0;
+      color: #3b2a1e;
+      border: 3px solid #8c5a32;
+      box-shadow: 0 10px 28px rgba(0,0,0,0.5);
+    }
+    .skill-btn {
+      transition: transform 0.06s ease, filter 0.1s ease;
+    }
+    .skill-btn:active:not(:disabled) { transform: scale(0.91); }
+    .skill-btn:disabled { filter: grayscale(0.75) brightness(0.6); cursor: not-allowed; }
+
+    .comic-bubble {
+      position: absolute;
+      pointer-events: none;
+      z-index: 40;
+      font-weight: 900;
+      padding: 3px 10px;
+      border-radius: 12px;
+      border: 2.5px solid #1c1917;
+      box-shadow: 2px 2px 0 #1c1917;
+      white-space: nowrap;
+      animation: popFloat 0.95s ease-out forwards;
+    }
+    @keyframes popFloat {
+      0% { transform: translate(-50%, 0) scale(0.55); opacity: 0; }
+      18% { transform: translate(-50%, -14px) scale(1.15); opacity: 1; }
+      38% { transform: translate(-50%, -20px) scale(1); opacity: 1; }
+      100% { transform: translate(-50%, -52px) scale(0.92); opacity: 0; }
+    }
+    @keyframes pulseGlow {
+      0%, 100% { box-shadow: 0 0 0 0 rgba(251, 191, 36, 0.8); }
+      50% { box-shadow: 0 0 0 8px rgba(251, 191, 36, 0); }
+    }
+    .pulse-gold { animation: pulseGlow 1.1s infinite; }
+
+    /* Mobile Landscape Compact Layout */
+    @media (max-height: 540px), (max-width: 960px) {
+      #top-bar {
+        top: 4px !important;
+        left: max(6px, env(safe-area-inset-left)) !important;
+        right: max(6px, env(safe-area-inset-right)) !important;
+        gap: 4px !important;
+      }
+      #top-bar .wood-panel { padding: 3px 7px !important; border-radius: 10px !important; }
+      #fight-hud { top: 42px !important; max-width: 490px !important; }
+      #fight-hud .wood-panel { padding: 4px 8px !important; }
+      #f-p-morale, #f-e-morale { font-size: 16px !important; width: 26px !important; }
+      #bottom-controls {
+        bottom: 6px !important;
+        left: max(8px, env(safe-area-inset-left)) !important;
+        right: max(8px, env(safe-area-inset-right)) !important;
+      }
+      .joy-btn { width: 42px !important; height: 38px !important; font-size: 13px !important; }
+      .action-pad .skill-btn { width: 54px !important; height: 50px !important; }
+      .action-pad #sk-slap { width: 68px !important; height: 64px !important; }
+      .desktop-hint { display: none !important; }
+    }
+  </style>
+</head>
+<body>
+  <!-- Mobile Portrait -> Landscape Prompt Overlay -->
+  <div id="portrait-lock-overlay" class="fixed inset-0 z-[100] bg-stone-950/95 flex-col items-center justify-center p-6 text-center">
+    <div class="wood-panel rounded-3xl p-6 max-w-xs w-full flex flex-col items-center gap-4">
+      <div class="text-6xl animate-phone-rotate">📱</div>
+      <div>
+        <h2 class="text-lg font-black text-amber-300">建议横屏游玩</h2>
+        <p class="text-xs text-amber-100/85 mt-1.5 leading-relaxed">横置手机自动适配横屏；若系统锁定了竖屏，点下方按钮一键启用内置 90° 横屏视图！</p>
+      </div>
+      <button id="btn-force-landscape" class="w-full py-3 rounded-xl bg-gradient-to-r from-orange-500 to-amber-500 active:scale-95 text-white font-black text-sm shadow-lg">
+        🔄 一键横屏开打
+      </button>
+      <button id="btn-bypass-portrait" class="text-xs text-amber-300/90 underline py-1">
+        直接进入（不旋转）
+      </button>
+    </div>
+  </div>
+
+  <!-- Main Stage (rotates cleanly in css-landscape) -->
+  <div id="app-stage">
+    <div id="game-container"></div>
+
+    <!-- Top Compact Bar -->
+    <header id="top-bar" class="absolute top-2 left-2 right-2 z-30 flex items-center justify-between gap-2 pointer-events-none">
+      <!-- Left: Cat Badge & Currency -->
+      <div class="wood-panel rounded-xl px-3 py-1.5 flex items-center gap-2.5 pointer-events-auto">
+        <span class="text-lg">🐱</span>
+        <div class="leading-tight">
+          <div class="flex items-center gap-1.5">
+            <span id="hud-cat-name" class="font-black text-amber-200 text-xs sm:text-sm">我家基米</span>
+            <span id="hud-stage-badge" class="text-[10px] px-1.5 py-0.5 rounded bg-orange-600 text-white font-bold">第1关</span>
+          </div>
+          <div class="text-[11px] text-amber-100/85 flex items-center gap-2">
+            <span>🪙 <b id="hud-coins" class="text-yellow-300">20</b></span>
+            <span>🏆 面子 <b id="hud-mianzi" class="text-orange-300">10</b></span>
+            <span id="hud-buff-tag" class="hidden text-[10px] px-1.5 rounded bg-emerald-600 text-white font-bold">🌿 狂暴</span>
+          </div>
+        </div>
+      </div>
+
+      <!-- Center: 2 Core Gameplay Modes -->
+      <div class="wood-panel rounded-xl p-1 flex items-center gap-1 pointer-events-auto">
+        <button id="mode-ladder" class="px-2.5 py-1 rounded-lg text-xs font-black bg-amber-500 text-stone-950 transition">🏆 晋级赛</button>
+        <button id="mode-brawl" class="px-2.5 py-1 rounded-lg text-xs font-black text-amber-100 hover:bg-amber-800/70 transition">🔥 街区乱斗</button>
+      </div>
+
+      <!-- Right: Quick Modals (Upgrade / Customize / Leaderboard / Fullscreen / Mute) -->
+      <div class="flex items-center gap-1 pointer-events-auto">
+        <button id="btn-open-upgrade" class="wood-panel rounded-xl px-2.5 py-1.5 text-xs font-black text-emerald-300 hover:bg-amber-900/70 transition">⚡ 强化</button>
+        <button id="btn-open-cat" class="wood-panel rounded-xl px-2.5 py-1.5 text-xs font-black text-amber-200 hover:bg-amber-900/70 transition">🎨 捏猫</button>
+        <button id="btn-open-lb" class="wood-panel rounded-xl px-2 py-1.5 text-xs font-black text-yellow-300 hover:bg-amber-900/70 transition" title="面子榜">🏆</button>
+        <button id="btn-fullscreen" class="wood-panel rounded-xl px-2 py-1.5 text-xs font-bold text-amber-100 hover:bg-amber-900/70 transition" title="横屏/全屏">⛶</button>
+        <button id="btn-mute" class="wood-panel rounded-xl px-2 py-1.5 text-xs font-bold text-amber-100 hover:bg-amber-900/70 transition" title="音效">🔊</button>
+      </div>
+    </header>
+
+    <!-- Fight Morale HUD (NO HP BAR — Watch Tail Height & Ground Fur Tufts!) -->
+    <div id="fight-hud" class="absolute top-14 left-1/2 -translate-x-1/2 z-20 w-full max-w-xl px-2 pointer-events-none flex flex-col items-center gap-1">
+      <div class="flex items-center justify-center gap-2 w-full">
+        <!-- Player Morale & Shield/Combo -->
+        <div class="wood-panel rounded-xl px-2.5 py-1.5 flex items-center gap-2 flex-1">
+          <div class="flex-1 min-w-0">
+            <div class="flex items-center justify-between text-[11px]">
+              <span id="f-p-name" class="font-black text-amber-200 truncate">我家基米</span>
+              <span class="text-[10px] text-amber-300/90">掉毛 <b id="f-p-tufts">0</b>/10</span>
+            </div>
+            <div class="flex items-center gap-1.5 mt-0.5">
+              <span class="text-[11px] font-bold text-orange-400">🔥</span>
+              <span id="f-p-morale" class="text-lg font-black text-yellow-300 w-8 leading-none">0</span>
+              <div class="flex-1 h-2 bg-stone-800 rounded-full overflow-hidden border border-amber-700/60">
+                <div id="f-p-morale-bar" class="h-full bg-gradient-to-r from-amber-400 to-red-500 transition-all duration-100" style="width:0%"></div>
+              </div>
+            </div>
+          </div>
+          <div class="px-2 py-0.5 rounded-lg bg-amber-700/85 border border-amber-400/60 text-center shrink-0">
+            <div class="text-[9px] text-amber-200 leading-none">下招</div>
+            <div id="f-p-next" class="text-[11px] font-black text-white leading-tight">轻拍</div>
+          </div>
+        </div>
+
+        <!-- Center Wave/Combo indicator -->
+        <div class="text-center shrink-0 px-1">
+          <div id="f-center-title" class="text-xs font-black text-yellow-300 drop-shadow">VS</div>
+          <div id="f-combo-badge" class="hidden text-[11px] font-black text-orange-400 bg-black/70 px-1.5 rounded">0连击</div>
+        </div>
+
+        <!-- Target Enemy Morale -->
+        <div class="wood-panel rounded-xl px-2.5 py-1.5 flex items-center gap-2 flex-1">
+          <div class="px-2 py-0.5 rounded-lg bg-stone-700/90 border border-stone-400/50 text-center shrink-0">
+            <div class="text-[9px] text-stone-200 leading-none">尾巴</div>
+            <div id="f-e-tail-hint" class="text-[11px] font-black text-orange-300 leading-tight">低士气</div>
+          </div>
+          <div class="flex-1 min-w-0">
+            <div class="flex items-center justify-between text-[11px]">
+              <span id="f-e-name" class="font-black text-rose-300 truncate">小白</span>
+              <span class="text-[10px] text-rose-200/90">掉毛 <b id="f-e-tufts">0</b>/10</span>
+            </div>
+            <div class="flex items-center gap-1.5 mt-0.5">
+              <span class="text-[11px] font-bold text-orange-400">🔥</span>
+              <span id="f-e-morale" class="text-lg font-black text-rose-300 w-8 leading-none">0</span>
+              <div class="flex-1 h-2 bg-stone-800 rounded-full overflow-hidden border border-rose-700/60">
+                <div id="f-e-morale-bar" class="h-full bg-gradient-to-r from-orange-500 to-rose-500 transition-all duration-100" style="width:0%"></div>
+              </div>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <!-- Compact Combat Tip / Pickup Notice -->
+      <div id="combat-banner" class="bg-black/65 text-amber-100 text-[10px] sm:text-[11px] px-3 py-0.5 rounded-full font-bold">
+        💡 红光预警时按【哈气】触发完美弹反！走过地上道具可吃小鱼干/猫薄荷！
+      </div>
+    </div>
+
+    <!-- Grapple / Mash Overlay -->
+    <div id="grapple-overlay" class="hidden absolute inset-0 flex items-center justify-center z-30 pointer-events-none">
+      <div class="wood-panel rounded-2xl p-4 w-72 text-center pointer-events-auto pulse-gold">
+        <div class="text-base font-black text-yellow-300 mb-1">⚡ 滚地纠缠！狂点压制！ ⚡</div>
+        <div class="w-full h-4 bg-stone-900 rounded-full overflow-hidden border-2 border-amber-400 mb-2.5">
+          <div id="grapple-bar" class="h-full bg-gradient-to-r from-emerald-400 to-yellow-400 transition-all duration-75" style="width:50%"></div>
+        </div>
+        <button id="btn-grapple-mash" class="w-full py-3 rounded-xl bg-gradient-to-b from-orange-500 to-red-600 active:scale-95 text-white font-black text-sm shadow-lg">
+          🐾 狂点拍它！ (空格 / 左键)
+        </button>
+      </div>
+    </div>
+
+    <!-- Round Result Modal -->
+    <div id="result-modal" class="hidden absolute inset-0 bg-black/60 flex items-center justify-center z-40 pointer-events-auto p-3">
+      <div class="paper-panel rounded-2xl p-4 max-w-sm w-full text-center">
+        <div id="res-icon" class="text-4xl mb-1">🏆</div>
+        <h3 id="res-title" class="text-lg font-black text-amber-950">大获全胜！</h3>
+        <p id="res-desc" class="text-xs text-amber-900 mt-1 mb-2.5">对手掉光10撮基米花，被你一巴掌拍飞！</p>
+        <div id="res-rewards" class="bg-amber-100 rounded-xl p-2 text-xs font-black text-amber-950 mb-3">金币 +15 | 面子 +5</div>
+        <div class="grid grid-cols-2 gap-2">
+          <button id="btn-res-primary" class="py-2 rounded-xl bg-orange-600 hover:bg-orange-500 text-white font-black text-xs">🥊 下一关</button>
+          <button id="btn-res-upgrade" class="py-2 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white font-black text-xs">⚡ 强化属性</button>
+        </div>
+      </div>
+    </div>
+
+    <!-- Bottom Controls: Left Thumb D-Pad + Right Thumb Ergonomic Combat Pad -->
+    <div id="bottom-controls" class="absolute bottom-3 left-3 right-3 z-20 flex items-end justify-between gap-2 pointer-events-none">
+      <!-- Left: Multi-touch Movement Pad -->
+      <div class="touch-pad wood-panel rounded-2xl p-2 pointer-events-auto flex flex-col items-center gap-1">
+        <button data-dir="up" class="joy-btn move-btn w-11 h-10 rounded-xl bg-stone-800 active:bg-amber-500 font-black text-sm text-amber-100">W</button>
+        <div class="flex gap-1">
+          <button data-dir="left" class="joy-btn move-btn w-11 h-10 rounded-xl bg-stone-800 active:bg-amber-500 font-black text-sm text-amber-100">A</button>
+          <button data-dir="down" class="joy-btn move-btn w-11 h-10 rounded-xl bg-stone-800 active:bg-amber-500 font-black text-sm text-amber-100">S</button>
+          <button data-dir="right" class="joy-btn move-btn w-11 h-10 rounded-xl bg-stone-800 active:bg-amber-500 font-black text-sm text-amber-100">D</button>
+        </div>
+      </div>
+
+      <!-- Center Desktop Key Hint -->
+      <div class="desktop-hint wood-panel rounded-full px-3.5 py-1.5 text-[11px] text-amber-200/90 pointer-events-none">
+        WASD 走位 · 左键/J 连击拍击 · 右键/K 哈气弹反 · Shift 闪避 · Q 老吴 · E 内个
+      </div>
+
+      <!-- Right: Ergonomic Action Pad (5 Core Combat Skills) -->
+      <div class="action-pad touch-pad wood-panel rounded-2xl p-2 pointer-events-auto flex items-end gap-1.5">
+        <div class="grid grid-cols-2 gap-1.5">
+          <button id="sk-laowu" class="skill-btn relative w-14 h-13 rounded-xl bg-amber-800 hover:bg-amber-700 border border-amber-400/70 flex flex-col items-center justify-center">
+            <span class="text-sm leading-none">🦁</span>
+            <span class="text-[11px] font-black text-amber-100 leading-tight">老吴</span>
+            <span class="text-[9px] text-amber-300 leading-none">Q 涨士气</span>
+            <div class="cd-mask hidden absolute inset-0 bg-black/70 rounded-xl flex items-center justify-center font-black text-xs text-white"></div>
+          </button>
+          <button id="sk-neige" class="skill-btn relative w-14 h-13 rounded-xl bg-yellow-700 hover:bg-yellow-600 border border-yellow-300/70 flex flex-col items-center justify-center">
+            <span class="text-sm leading-none">🗣️</span>
+            <span class="text-[11px] font-black text-yellow-100 leading-tight">内个</span>
+            <span class="text-[9px] text-yellow-200 leading-none">E 打断</span>
+            <div class="cd-mask hidden absolute inset-0 bg-black/70 rounded-xl flex items-center justify-center font-black text-xs text-white"></div>
+          </button>
+          <button id="sk-dodge" class="skill-btn relative w-14 h-13 rounded-xl bg-emerald-800 hover:bg-emerald-700 border border-emerald-400/70 flex flex-col items-center justify-center">
+            <span class="text-sm leading-none">💨</span>
+            <span class="text-[11px] font-black text-emerald-100 leading-tight">闪避</span>
+            <span class="text-[9px] text-emerald-200 leading-none">Shift</span>
+            <div class="cd-mask hidden absolute inset-0 bg-black/70 rounded-xl flex items-center justify-center font-black text-xs text-white"></div>
+          </button>
+          <button id="sk-hiss" class="skill-btn relative w-14 h-13 rounded-xl bg-sky-700 hover:bg-sky-600 border-2 border-sky-300 flex flex-col items-center justify-center">
+            <span class="text-sm leading-none">😾</span>
+            <span class="text-[11px] font-black text-white leading-tight">哈气</span>
+            <span class="text-[9px] text-sky-100 leading-none">弹反/K</span>
+            <div class="cd-mask hidden absolute inset-0 bg-black/70 rounded-xl flex items-center justify-center font-black text-xs text-white"></div>
+          </button>
+        </div>
+
+        <!-- Big Primary Slap / Super Button -->
+        <button id="sk-slap" class="skill-btn relative w-18 h-18 sm:w-20 sm:h-20 rounded-2xl bg-gradient-to-b from-orange-500 to-red-600 hover:from-orange-400 hover:to-red-500 border-2 border-yellow-300 flex flex-col items-center justify-center shadow-lg">
+          <span class="text-xl leading-none">🐾</span>
+          <span id="sk-slap-label" class="text-xs font-black text-white mt-0.5">轻拍</span>
+          <span class="text-[9px] text-yellow-100">连击/大招</span>
+          <div class="cd-mask hidden absolute inset-0 bg-black/70 rounded-2xl flex items-center justify-center font-black text-sm text-white"></div>
+        </button>
+      </div>
+    </div>
+
+    <!-- ==================== MODAL: 战力强化与装扮 (UPGRADES) ==================== -->
+    <div id="modal-upgrade" class="hidden absolute inset-0 z-50 bg-black/65 flex items-center justify-center p-2.5">
+      <div class="paper-panel rounded-2xl max-w-xl w-full max-h-[88%] flex flex-col overflow-hidden">
+        <div class="bg-amber-900 text-amber-100 px-4 py-2.5 flex items-center justify-between">
+          <span class="font-black text-sm">⚡ 基米特训馆 & 街头装扮</span>
+          <div class="flex items-center gap-3">
+            <span class="text-xs font-black text-yellow-300">🪙 <span id="up-coins">20</span></span>
+            <button data-close-modal="modal-upgrade" class="px-2.5 py-1 rounded-lg bg-amber-700 hover:bg-amber-600 text-xs font-bold">继续战斗</button>
+          </div>
+        </div>
+        <div class="p-3 overflow-y-auto grid grid-cols-1 sm:grid-cols-2 gap-2.5" id="upgrade-list"></div>
+      </div>
+    </div>
+
+    <!-- ==================== MODAL: 极速捏猫工坊 (QUICK CUSTOMIZE) ==================== -->
+    <div id="modal-cat" class="hidden absolute inset-0 z-50 bg-black/65 flex items-center justify-center p-2.5">
+      <div class="paper-panel rounded-2xl max-w-lg w-full max-h-[88%] flex flex-col overflow-hidden">
+        <div class="bg-amber-900 text-amber-100 px-4 py-2.5 flex items-center justify-between">
+          <span class="font-black text-sm">🎨 捏猫工坊（支持照片取色）</span>
+          <button data-close-modal="modal-cat" class="px-2.5 py-1 rounded-lg bg-orange-600 hover:bg-orange-500 text-xs font-black">保存并返回</button>
+        </div>
+        <div class="p-3 overflow-y-auto space-y-2.5 text-xs">
+          <div class="flex items-center gap-2">
+            <input id="input-cat-name" type="text" maxlength="10" value="我家基米" class="flex-1 px-2.5 py-1.5 rounded-lg border-2 border-amber-700/40 bg-white font-black text-amber-950" />
+            <label class="cursor-pointer bg-amber-800 hover:bg-amber-700 text-white font-bold px-3 py-1.5 rounded-lg whitespace-nowrap">
+              📷 照片取色
+              <input id="input-cat-photo" type="file" accept="image/*" class="hidden" />
+            </label>
+          </div>
+          <div id="preset-grid" class="grid grid-cols-4 gap-1.5"></div>
+          <div class="grid grid-cols-2 gap-2.5 bg-amber-100/70 p-2.5 rounded-xl">
+            <div>
+              <label class="font-bold text-amber-900 block mb-0.5">主毛色</label>
+              <input id="sl-furColor" type="color" value="#e59a45" class="w-full h-7 rounded cursor-pointer" />
+            </div>
+            <div>
+              <label class="font-bold text-amber-900 block mb-0.5">花纹样式</label>
+              <select id="sl-pattern" class="w-full px-2 py-1 rounded border border-amber-700/40 bg-white font-bold">
+                <option value="tabby">虎斑条纹</option>
+                <option value="solid">纯色基米</option>
+                <option value="tuxedo">白肚奶牛</option>
+                <option value="calico">三花锦鲤</option>
+                <option value="gold">金渐层</option>
+              </select>
+            </div>
+            <div>
+              <div class="flex justify-between font-bold text-amber-900"><span>毛发蓬松度</span><span id="val-fluff">0.2</span></div>
+              <input id="sl-fluff" type="range" min="0" max="1" step="0.05" value="0.2" class="w-full" />
+            </div>
+            <div>
+              <div class="flex justify-between font-bold text-amber-900"><span>体型胖瘦</span><span id="val-chonk">1.0</span></div>
+              <input id="sl-chonk" type="range" min="0.8" max="1.4" step="0.05" value="1.0" class="w-full" />
+            </div>
+          </div>
+          <div>
+            <div class="font-bold text-amber-900 mb-1">🎩 穿戴装扮（带实战被动）</div>
+            <div id="accessory-buttons" class="flex flex-wrap gap-1.5"></div>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <!-- ==================== MODAL: 面子榜 (LEADERBOARD) ==================== -->
+    <div id="modal-lb" class="hidden absolute inset-0 z-50 bg-black/65 flex items-center justify-center p-2.5">
+      <div class="paper-panel rounded-2xl max-w-md w-full max-h-[85%] flex flex-col overflow-hidden">
+        <div class="bg-amber-900 text-amber-100 px-4 py-2.5 flex items-center justify-between">
+          <span class="font-black text-sm">🏆 幸福镇 · 小区面子榜</span>
+          <button data-close-modal="modal-lb" class="px-2.5 py-1 rounded-lg bg-amber-700 text-xs font-bold">✕</button>
+        </div>
+        <div class="p-3 overflow-y-auto">
+          <table class="w-full text-left text-xs">
+            <thead>
+              <tr class="border-b-2 border-amber-900/20 text-amber-800">
+                <th class="py-1">排名</th><th class="py-1">猫名</th><th class="py-1">战力特色</th><th class="py-1 text-right">面子</th>
+              </tr>
+            </thead>
+            <tbody id="lb-tbody" class="divide-y divide-amber-900/10 font-bold text-amber-950"></tbody>
+          </table>
+        </div>
+      </div>
+    </div>
+
+    <!-- Toast -->
+    <div id="toast-box" class="absolute top-24 left-1/2 -translate-x-1/2 z-50 flex flex-col gap-1 pointer-events-none items-center"></div>
+  </div>
+
+  <script>
+  (function() {
+    'use strict';
+
+    // ==================== SOUND ENGINE ====================
+    class SoundEngine {
+      constructor() { this.ctx = null; this.muted = false; }
+      init() {
+        if (!this.ctx) {
+          const AC = window.AudioContext || window.webkitAudioContext;
+          if (AC) this.ctx = new AC();
+        }
+        if (this.ctx && this.ctx.state === 'suspended') this.ctx.resume().catch(() => {});
+      }
+      tone(f1, f2, dur, type = 'sine', vol = 0.14) {
+        if (this.muted) return;
+        this.init();
+        if (!this.ctx) return;
+        const t = this.ctx.currentTime;
+        const osc = this.ctx.createOscillator();
+        const g = this.ctx.createGain();
+        osc.type = type;
+        osc.frequency.setValueAtTime(f1, t);
+        osc.frequency.exponentialRampToValueAtTime(Math.max(30, f2), t + dur);
+        g.gain.setValueAtTime(vol, t);
+        g.gain.exponentialRampToValueAtTime(0.001, t + dur);
+        osc.connect(g); g.connect(this.ctx.destination);
+        osc.start(t); osc.stop(t + dur);
+      }
+      noise(dur, vol = 0.16, hp = 900) {
+        if (this.muted) return;
+        this.init();
+        if (!this.ctx) return;
+        const t = this.ctx.currentTime;
+        const sz = Math.floor(this.ctx.sampleRate * dur);
+        const buf = this.ctx.createBuffer(1, sz, this.ctx.sampleRate);
+        const d = buf.getChannelData(0);
+        for (let i = 0; i < sz; i++) d[i] = Math.random() * 2 - 1;
+        const src = this.ctx.createBufferSource(); src.buffer = buf;
+        const flt = this.ctx.createBiquadFilter(); flt.type = 'highpass'; flt.frequency.value = hp;
+        const g = this.ctx.createGain();
+        g.gain.setValueAtTime(vol, t);
+        g.gain.exponentialRampToValueAtTime(0.001, t + dur);
+        src.connect(flt); flt.connect(g); g.connect(this.ctx.destination);
+        src.start(t);
+      }
+      slap(tier = 1) {
+        this.noise(tier >= 3 ? 0.18 : 0.09, tier >= 3 ? 0.28 : 0.17, tier >= 3 ? 300 : 600);
+        this.tone(tier >= 3 ? 160 : 250 + tier * 35, 55, tier >= 3 ? 0.2 : 0.1, 'square', tier >= 3 ? 0.2 : 0.11);
+      }
+      parry() {
+        this.tone(980, 1560, 0.14, 'triangle', 0.2);
+        setTimeout(() => this.tone(1320, 1980, 0.2, 'sine', 0.16), 60);
+      }
+      laowu() { this.tone(220, 130, 0.3, 'sawtooth', 0.12); setTimeout(() => this.tone(160, 290, 0.22, 'triangle', 0.12), 100); }
+      neige() { this.tone(540, 720, 0.1, 'triangle', 0.14); setTimeout(() => this.tone(580, 780, 0.12, 'triangle', 0.14), 95); }
+      hiss() { this.noise(0.22, 0.18, 2200); }
+      dodge() { this.noise(0.11, 0.11, 1400); this.tone(360, 180, 0.1, 'sine', 0.08); }
+      pickup() { this.tone(660, 990, 0.1, 'sine', 0.14); setTimeout(() => this.tone(990, 1320, 0.14, 'sine', 0.14), 70); }
+      win() { [523, 659, 784, 1046].forEach((f, i) => setTimeout(() => this.tone(f, f * 1.02, 0.18, 'triangle', 0.14), i * 80)); }
+    }
+    const sfx = new SoundEngine();
+
+    // ==================== GAME DATA ====================
+    const PRESETS = [
+      { name: '大橘', furColor: '#e59a45', patternColor: '#a85719', pattern: 'tabby', fluff: 0.2, chonk: 1.2 },
+      { name: '金渐层', furColor: '#e7c68c', patternColor: '#9c7848', pattern: 'gold', fluff: 0.65, chonk: 1.12 },
+      { name: '奶茶', furColor: '#f5efe6', patternColor: '#d9914e', pattern: 'tuxedo', fluff: 0.9, chonk: 1.15 },
+      { name: '煤球', furColor: '#242225', patternColor: '#111012', pattern: 'solid', fluff: 0.15, chonk: 0.92 },
+      { name: '狸花', furColor: '#8d7f6e', patternColor: '#3a322a', pattern: 'tabby', fluff: 0.2, chonk: 1.0 },
+      { name: '小白', furColor: '#f7f7f7', patternColor: '#e2e2e2', pattern: 'solid', fluff: 0.4, chonk: 0.95 },
+      { name: '三花', furColor: '#f8f4ed', patternColor: '#d97724', pattern: 'calico', fluff: 0.25, chonk: 1.05 },
+      { name: '奶牛', furColor: '#27272a', patternColor: '#fafafa', pattern: 'tuxedo', fluff: 0.2, chonk: 1.05 }
+    ];
+
+    const LADDER_STAGES = [
+      { id: 'xiaobai', name: '小白', title: '巷口快拳手', mianzi: 14, maxSpirit: 100, speed: 2.1, aggro: 0.85, windup: 0.56, scale: 1.0, rewardCoins: 16, rewardMianzi: 5, style: PRESETS[5] },
+      { id: 'daju', name: '大橘', title: '十斤半泰山', mianzi: 20, maxSpirit: 120, speed: 1.85, aggro: 1.0, windup: 0.62, scale: 1.18, rewardCoins: 24, rewardMianzi: 7, style: PRESETS[0] },
+      { id: 'meiqiu', name: '煤球', title: '暗影疾风爪', mianzi: 26, maxSpirit: 115, speed: 2.65, aggro: 1.2, windup: 0.48, scale: 0.96, rewardCoins: 32, rewardMianzi: 9, style: PRESETS[3] },
+      { id: 'huajuan', name: '花卷', title: '修车铺连击王', mianzi: 34, maxSpirit: 135, speed: 2.45, aggro: 1.35, windup: 0.46, scale: 1.08, rewardCoins: 42, rewardMianzi: 11, style: PRESETS[6] },
+      { id: 'jitui', name: '鸡腿 · BOSS', title: '幸福镇老吴王', mianzi: 46, maxSpirit: 170, speed: 2.55, aggro: 1.55, windup: 0.5, scale: 1.32, rewardCoins: 75, rewardMianzi: 18, style: PRESETS[4], isBoss: true }
+    ];
+
+    const UPGRADES = [
+      { id: 'paw', name: '铁砂猫掌', icon: '🐾', maxLv: 5, baseCost: 14, desc: '每级 +18% 拍击与暴击战意伤害' },
+      { id: 'voice', name: '洪亮老吴嗓', icon: '🦁', maxLv: 5, baseCost: 14, desc: '每级 +22% 老吴/内个攒士气效率' },
+      { id: 'parry', name: '弹反宗师', icon: '😾', maxLv: 5, baseCost: 16, desc: '哈气弹反判定更宽，反击震慑更强' },
+      { id: 'speed', name: '风火猫步', icon: '💨', maxLv: 5, baseCost: 14, desc: '每级 +12% 移速并缩短闪避冷却' }
+    ];
+
+    const ACCESSORIES = [
+      { id: 'none', name: '无装扮', icon: '🐱', cost: 0, perk: '原生态萌猫' },
+      { id: 'melon', name: '西瓜头盔', icon: '🍉', cost: 25, perk: '被动：暴击伤害 +20%' },
+      { id: 'shades', name: '大佬墨镜', icon: '🕶️', cost: 40, perk: '被动：闪避冷却 -25%' },
+      { id: 'bow', name: '红丝带结', icon: '🎀', cost: 30, perk: '被动：完美弹反回15点战意' }
+    ];
+
+    const state = {
+      gameMode: 'ladder', // ladder | brawl
+      stageIdx: 0,
+      maxUnlockedStage: 0,
+      brawlWave: 1,
+      bestBrawlWave: 1,
+      catName: '我家基米',
+      coins: 20,
+      mianzi: 10,
+      upgrades: { paw: 1, voice: 1, parry: 1, speed: 1 },
+      ownedAcc: ['none'],
+      catConfig: {
+        furColor: '#e59a45', patternColor: '#a85719', pattern: 'tabby',
+        fluff: 0.2, chonk: 1.05, accessory: 'none'
+      }
+    };
+
+    function saveState() {
+      try {
+        localStorage.setItem('jimi_brawler_v2', JSON.stringify(state));
+      } catch (e) {}
+    }
+    function loadState() {
+      try {
+        const raw = localStorage.getItem('jimi_brawler_v2');
+        if (!raw) return;
+        const d = JSON.parse(raw);
+        Object.assign(state, d);
+        if (!state.upgrades) state.upgrades = { paw: 1, voice: 1, parry: 1, speed: 1 };
+        if (!Array.isArray(state.ownedAcc)) state.ownedAcc = ['none'];
+      } catch (e) {}
+    }
+
+    function showToast(msg) {
+      const box = document.getElementById('toast-box');
+      const el = document.createElement('div');
+      el.className = 'px-3.5 py-1 rounded-full bg-amber-900/95 border-2 border-amber-400 text-amber-100 font-black text-xs shadow-lg transition-all duration-300';
+      el.textContent = msg;
+      box.appendChild(el);
+      setTimeout(() => { el.style.opacity = '0'; el.style.transform = 'translateY(-8px)'; }, 1800);
+      setTimeout(() => el.remove(), 2150);
+    }
+
+    // ==================== THREE.JS SCENE & 3D CAT BUILDER ====================
+    let renderer, scene, camera, clock;
+    let playerCat = null;
+    let enemies = [];
+    let furTufts = [];
+    let particles = [];
+    let pickups = [];
+    let shockwaves = [];
+    let shakeTime = 0, shakeIntensity = 0;
+    let hitstopTimer = 0;
+    let paused = false;
+
+    function createFurTexture(cfg) {
+      const c = document.createElement('canvas');
+      c.width = 128; c.height = 128;
+      const ctx = c.getContext('2d');
+      ctx.fillStyle = cfg.furColor;
+      ctx.fillRect(0, 0, 128, 128);
+      if (cfg.pattern === 'tabby') {
+        ctx.fillStyle = cfg.patternColor || '#78350f';
+        ctx.globalAlpha = 0.62;
+        for (let x = 6; x < 128; x += 16) {
+          ctx.beginPath(); ctx.ellipse(x, 64, 4, 60, 0.1, 0, Math.PI * 2); ctx.fill();
+        }
+        ctx.globalAlpha = 1;
+      } else if (cfg.pattern === 'tuxedo') {
+        ctx.fillStyle = cfg.patternColor || '#fafafa';
+        ctx.fillRect(0, 74, 128, 54);
+      } else if (cfg.pattern === 'calico') {
+        ctx.fillStyle = cfg.patternColor || '#d97724';
+        ctx.beginPath(); ctx.arc(32, 36, 24, 0, Math.PI * 2); ctx.fill();
+        ctx.fillStyle = '#262322';
+        ctx.beginPath(); ctx.arc(92, 54, 26, 0, Math.PI * 2); ctx.fill();
+      } else if (cfg.pattern === 'gold') {
+        const g = ctx.createLinearGradient(0, 0, 0, 128);
+        g.addColorStop(0, cfg.patternColor || '#9c7848');
+        g.addColorStop(0.55, cfg.furColor);
+        g.addColorStop(1, '#fff8eb');
+        ctx.fillStyle = g; ctx.fillRect(0, 0, 128, 128);
+      }
+      const tex = new THREE.CanvasTexture(c);
+      tex.needsUpdate = true;
+      return tex;
+    }
+
+    function buildCatMesh(cfg, scale = 1.0) {
+      const root = new THREE.Group();
+      root.scale.setScalar(scale);
+
+      const furTex = createFurTexture(cfg);
+      const furMat = new THREE.MeshStandardMaterial({ map: furTex, roughness: 0.85 });
+      const bellyMat = new THREE.MeshStandardMaterial({
+        color: new THREE.Color(cfg.furColor).lerp(new THREE.Color(0xffffff), 0.3), roughness: 0.9
+      });
+      const pinkMat = new THREE.MeshStandardMaterial({ color: 0xf4a4a4, roughness: 0.5 });
+      const darkMat = new THREE.MeshStandardMaterial({ color: 0x181512, roughness: 0.2 });
+      const eyeMat = new THREE.MeshStandardMaterial({ color: 0xeab308, roughness: 0.2 });
+
+      const torsoGroup = new THREE.Group();
+      torsoGroup.position.set(0, 0.88, 0);
+      root.add(torsoGroup);
+
+      const torsoGeo = new THREE.SphereGeometry(0.42, 14, 12);
+      torsoGeo.scale(0.86 * (cfg.chonk || 1), 0.86 * (cfg.chonk || 1), 1.52);
+      const torso = new THREE.Mesh(torsoGeo, furMat);
+      torso.castShadow = true;
+      torsoGroup.add(torso);
+
+      if ((cfg.fluff || 0) > 0.3) {
+        const ruff = new THREE.Mesh(new THREE.DodecahedronGeometry(0.36 + cfg.fluff * 0.16, 1), bellyMat);
+        ruff.position.set(0, -0.02, 0.44);
+        torsoGroup.add(ruff);
+      }
+
+      const headGroup = new THREE.Group();
+      headGroup.position.set(0, 0.24, 0.66);
+      torsoGroup.add(headGroup);
+
+      const head = new THREE.Mesh(new THREE.SphereGeometry(0.35, 14, 12), furMat);
+      head.scale.set(1.06, 0.94, 0.98);
+      headGroup.add(head);
+
+      // Ears
+      [-1, 1].forEach(side => {
+        const ear = new THREE.Mesh(new THREE.ConeGeometry(0.13, 0.28, 4), furMat);
+        ear.position.set(side * 0.2, 0.27, 0.02);
+        ear.rotation.z = -side * 0.25;
+        headGroup.add(ear);
+      });
+
+      // Eyes + Nose + Muzzle
+      [-1, 1].forEach(side => {
+        const eye = new THREE.Mesh(new THREE.SphereGeometry(0.08, 10, 10), eyeMat);
+        eye.position.set(side * 0.14, 0.04, 0.28);
+        const pupil = new THREE.Mesh(new THREE.SphereGeometry(0.05, 8, 8), darkMat);
+        pupil.position.set(side * 0.14, 0.04, 0.33);
+        const pad = new THREE.Mesh(new THREE.SphereGeometry(0.08, 8, 8), bellyMat);
+        pad.position.set(side * 0.068, -0.085, 0.3);
+        headGroup.add(eye, pupil, pad);
+      });
+      const nose = new THREE.Mesh(new THREE.SphereGeometry(0.042, 8, 8), pinkMat);
+      nose.position.set(0, -0.035, 0.35);
+      headGroup.add(nose);
+
+      // Accessories
+      if (cfg.accessory === 'melon') {
+        const melon = new THREE.Mesh(new THREE.SphereGeometry(0.37, 14, 10, 0, Math.PI * 2, 0, Math.PI * 0.55), new THREE.MeshStandardMaterial({ color: 0x15803d }));
+        melon.position.y = 0.08;
+        headGroup.add(melon);
+      } else if (cfg.accessory === 'shades') {
+        const fm = new THREE.MeshStandardMaterial({ color: 0x111111, metalness: 0.6, roughness: 0.2 });
+        [-1, 1].forEach(side => {
+          const l = new THREE.Mesh(new THREE.BoxGeometry(0.16, 0.09, 0.04), fm);
+          l.position.set(side * 0.13, 0.04, 0.35); headGroup.add(l);
+        });
+      } else if (cfg.accessory === 'bow') {
+        const bm = new THREE.MeshStandardMaterial({ color: 0xef4444 });
+        const b1 = new THREE.Mesh(new THREE.BoxGeometry(0.24, 0.1, 0.06), bm);
+        b1.position.set(0, -0.24, 0.25); headGroup.add(b1);
+      }
+
+      // 4 Legs (front legs swing on slap!)
+      const legs = [];
+      [[-0.22, 0.78, 0.42], [0.22, 0.78, 0.42], [-0.22, 0.78, -0.42], [0.22, 0.78, -0.42]].forEach(p => {
+        const pivot = new THREE.Group();
+        pivot.position.set(p[0], p[1], p[2]);
+        const leg = new THREE.Mesh(new THREE.CylinderGeometry(0.08, 0.07, 0.56, 8), furMat);
+        leg.position.y = -0.28;
+        const paw = new THREE.Mesh(new THREE.SphereGeometry(0.09, 8, 8), bellyMat);
+        paw.position.set(0, -0.56, 0.03);
+        pivot.add(leg, paw);
+        root.add(pivot);
+        legs.push(pivot);
+      });
+
+      // Tail (Morale height indicator!)
+      const tailPivot = new THREE.Group();
+      tailPivot.position.set(0, 0.12, -0.56);
+      torsoGroup.add(tailPivot);
+      const tailSeg = new THREE.Mesh(new THREE.CylinderGeometry(0.055, 0.075, 0.85, 8), furMat);
+      tailSeg.position.set(0, 0, -0.42);
+      tailSeg.rotation.x = Math.PI / 2;
+      tailPivot.add(tailSeg);
+
+      // Telegraph Ring (Red when winding up an attack; Gold when high morale; Cyan when parrying!)
+      const ringMat = new THREE.MeshBasicMaterial({ color: 0xef4444, transparent: true, opacity: 0.0, side: THREE.DoubleSide });
+      const statusRing = new THREE.Mesh(new THREE.RingGeometry(0.75, 0.98, 24), ringMat);
+      statusRing.rotation.x = -Math.PI / 2;
+      statusRing.position.y = 0.04;
+      root.add(statusRing);
+
+      // Shield Box (when Cardboard Shield pickup is active)
+      const shieldBox = new THREE.Mesh(
+        new THREE.BoxGeometry(1.15, 0.65, 1.45),
+        new THREE.MeshStandardMaterial({ color: 0xc89b66, transparent: true, opacity: 0.72 })
+      );
+      shieldBox.position.y = 0.55;
+      shieldBox.visible = false;
+      root.add(shieldBox);
+
+      return { root, torsoGroup, headGroup, legs, tailPivot, statusRing, ringMat, shieldBox, furColor: cfg.furColor };
+    }
+
+    function makeSign(text, bg, fg, w = 4.2, h = 0.95) {
+      const c = document.createElement('canvas');
+      c.width = 512; c.height = 128;
+      const ctx = c.getContext('2d');
+      ctx.fillStyle = bg; ctx.fillRect(0, 0, 512, 128);
+      ctx.strokeStyle = '#fef3c7'; ctx.lineWidth = 8; ctx.strokeRect(8, 8, 496, 112);
+      ctx.fillStyle = fg; ctx.font = 'bold 42px "PingFang SC", "Microsoft YaHei", sans-serif';
+      ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+      ctx.fillText(text, 256, 66);
+      return new THREE.Mesh(new THREE.PlaneGeometry(w, h), new THREE.MeshBasicMaterial({ map: new THREE.CanvasTexture(c) }));
+    }
+
+    function buildArena() {
+      const ground = new THREE.Mesh(new THREE.PlaneGeometry(36, 36), new THREE.MeshStandardMaterial({ color: 0x7c7063, roughness: 0.95 }));
+      ground.rotation.x = -Math.PI / 2; ground.receiveShadow = true;
+      scene.add(ground);
+
+      // Fight plaza boundary markings
+      const plaza = new THREE.Mesh(new THREE.PlaneGeometry(13.5, 8.5), new THREE.MeshStandardMaterial({ color: 0x998b7c, roughness: 0.92 }));
+      plaza.rotation.x = -Math.PI / 2; plaza.position.y = 0.01; plaza.receiveShadow = true;
+      scene.add(plaza);
+
+      // Chinese street buildings
+      [-7.2, 0, 7.2].forEach((bx, idx) => {
+        const cols = [0xd6b58f, 0xc79f78, 0xd9c3a9];
+        const b = new THREE.Mesh(new THREE.BoxGeometry(6.6, 5.2, 4.2), new THREE.MeshStandardMaterial({ color: cols[idx], roughness: 0.9 }));
+        b.position.set(bx, 2.6, -7.2);
+        scene.add(b);
+      });
+
+      const s1 = makeSign('修车补胎 · 街头约架场', '#1e4e79', '#ffffff', 4.8, 0.95);
+      s1.position.set(-4.2, 2.4, -5.05); scene.add(s1);
+      const s2 = makeSign('幸福镇 · 海风渔具店', '#14532d', '#fde047', 4.6, 0.95);
+      s2.position.set(4.3, 2.4, -5.05); scene.add(s2);
+
+      // Parked electric scooters
+      [-5.2, -3.2, -1.2, 1.5, 3.5, 5.5].forEach((sx, i) => {
+        const sc = new THREE.Mesh(new THREE.BoxGeometry(0.55, 0.58, 1.25), new THREE.MeshStandardMaterial({ color: i % 2 === 0 ? 0xb91c1c : 0x1d4ed8 }));
+        sc.position.set(sx, 0.5, -4.3);
+        scene.add(sc);
+      });
+
+      // Trees
+      [-9.2, 9.2].forEach(tx => {
+        const tr = new THREE.Mesh(new THREE.CylinderGeometry(0.24, 0.32, 2.3, 7), new THREE.MeshStandardMaterial({ color: 0x6b4423 }));
+        tr.position.set(tx, 1.15, -3.8);
+        const cr = new THREE.Mesh(new THREE.DodecahedronGeometry(1.5, 1), new THREE.MeshStandardMaterial({ color: 0x4d7c0f }));
+        cr.position.set(tx, 3.0, -3.8);
+        scene.add(tr, cr);
+      });
+    }
+
+    function initThree() {
+      const container = document.getElementById('game-container');
+      const isMobile = /Mobi|Android|iPhone|iPad/i.test(navigator.userAgent) || Math.min(window.innerWidth, window.innerHeight) < 600;
+      renderer = new THREE.WebGLRenderer({ antialias: !isMobile, powerPreference: 'high-performance' });
+      renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, isMobile ? 1.25 : 2));
+      renderer.setSize(container.clientWidth || window.innerWidth, container.clientHeight || window.innerHeight);
+      renderer.shadowMap.enabled = !isMobile;
+      if (!isMobile) renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+      container.appendChild(renderer.domElement);
+
+      scene = new THREE.Scene();
+      scene.background = new THREE.Color(0xcce6f4);
+      scene.fog = new THREE.Fog(0xcce6f4, 22, 52);
+
+      camera = new THREE.PerspectiveCamera(46, (container.clientWidth || window.innerWidth) / (container.clientHeight || window.innerHeight), 0.1, 90);
+      camera.position.set(0, 5.2, 8.8);
+      camera.lookAt(0, 0.7, -0.4);
+      clock = new THREE.Clock();
+
+      scene.add(new THREE.HemisphereLight(0xfff7ed, 0x78716c, 0.8));
+      const sun = new THREE.DirectionalLight(0xfffbeb, 0.95);
+      sun.position.set(7, 13, 8);
+      sun.castShadow = !isMobile;
+      scene.add(sun);
+
+      buildArena();
+    }
+
+    // ==================== COMBAT ENGINE ====================
+    const combat = {
+      active: false,
+      ended: false,
+      pSpirit: 100,
+      pMorale: 0,
+      pTufts: 0,
+      pCombo: 0,
+      pComboTimer: 0,
+      pHissTimer: 0,
+      pDodgeTimer: 0,
+      pDodgeDir: new THREE.Vector3(),
+      pLunge: 0,
+      pPawSide: 1,
+      pCatnipTimer: 0,
+      pShield: false,
+      pFly: null,
+      cds: { laowu: 0, neige: 0, slap: 0, hiss: 0, dodge: 0 },
+      grappleActive: false,
+      grappleVal: 50,
+      grappleTimer: 0,
+      grappleEnemy: null,
+      pickupSpawnTimer: 6.5
+    };
+
+    function getStageSize() {
+      const st = document.getElementById('app-stage');
+      if (document.body.classList.contains('css-landscape')) {
+        return { w: window.innerHeight, h: window.innerWidth };
+      }
+      return { w: (st && st.clientWidth) || window.innerWidth, h: (st && st.clientHeight) || window.innerHeight };
+    }
+
+    function spawnBubble(worldPos, text, bg = '#fef08a', fg = '#1c1917') {
+      if (!camera) return;
+      const v = worldPos.clone().project(camera);
+      const sz = getStageSize();
+      const x = Math.max(55, Math.min(sz.w - 55, (v.x * 0.5 + 0.5) * sz.w));
+      const y = Math.max(48, Math.min(sz.h - 68, (-v.y * 0.5 + 0.5) * sz.h - 24));
+      const el = document.createElement('div');
+      el.className = 'comic-bubble text-xs sm:text-sm';
+      el.style.left = x + 'px'; el.style.top = y + 'px';
+      el.style.background = bg; el.style.color = fg;
+      el.textContent = text;
+      document.getElementById('app-stage').appendChild(el);
+      setTimeout(() => el.remove(), 950);
+    }
+
+    function addShake(intensity = 0.22, dur = 0.16) {
+      shakeIntensity = Math.max(shakeIntensity, intensity);
+      shakeTime = Math.max(shakeTime, dur);
+    }
+
+    function spawnBurstParticles(pos, colorHex, count = 8) {
+      const mat = new THREE.MeshBasicMaterial({ color: colorHex });
+      for (let i = 0; i < count; i++) {
+        const m = new THREE.Mesh(new THREE.SphereGeometry(0.08, 6, 6), mat);
+        m.position.copy(pos);
+        scene.add(m);
+        particles.push({
+          mesh: m,
+          vx: (Math.random() - 0.5) * 6,
+          vy: 2.5 + Math.random() * 4,
+          vz: (Math.random() - 0.5) * 6,
+          life: 0.45 + Math.random() * 0.25
+        });
+      }
+    }
+
+    function spawnShockwave(pos, colorHex) {
+      const mat = new THREE.MeshBasicMaterial({ color: colorHex, transparent: true, opacity: 0.85, side: THREE.DoubleSide });
+      const mesh = new THREE.Mesh(new THREE.RingGeometry(0.3, 0.55, 24), mat);
+      mesh.rotation.x = -Math.PI / 2;
+      mesh.position.set(pos.x, 0.08, pos.z);
+      scene.add(mesh);
+      shockwaves.push({ mesh, mat, life: 0.38, maxLife: 0.38 });
+    }
+
+    function spawnFurTuft(colorHex, x, z) {
+      const g = new THREE.Group();
+      const mat = new THREE.MeshStandardMaterial({ color: colorHex, roughness: 0.95 });
+      for (let i = 0; i < 3; i++) {
+        const p = new THREE.Mesh(new THREE.DodecahedronGeometry(0.11, 0), mat);
+        p.position.set((Math.random() - 0.5) * 0.14, 0.06, (Math.random() - 0.5) * 0.14);
+        g.add(p);
+      }
+      g.position.set(x + (Math.random() - 0.5) * 0.9, 0.03, z + (Math.random() - 0.5) * 0.9);
+      scene.add(g);
+      furTufts.push(g);
+    }
+
+    function spawnPickup() {
+      if (pickups.length >= 2) return;
+      const types = [
+        { type: 'fish', label: '🐟小鱼干(+战意)', color: 0x38bdf8 },
+        { type: 'catnip', label: '🌿猫薄荷(狂暴)', color: 0x22c55e },
+        { type: 'shield', label: '📦纸箱护盾', color: 0xf59e0b }
+      ];
+      const pick = types[Math.floor(Math.random() * types.length)];
+      const g = new THREE.Group();
+      const orb = new THREE.Mesh(
+        new THREE.OctahedronGeometry(0.34, 0),
+        new THREE.MeshStandardMaterial({ color: pick.color, emissive: pick.color, emissiveIntensity: 0.45 })
+      );
+      orb.position.y = 0.55;
+      const ring = new THREE.Mesh(
+        new THREE.RingGeometry(0.45, 0.62, 18),
+        new THREE.MeshBasicMaterial({ color: pick.color, side: THREE.DoubleSide, transparent: true, opacity: 0.75 })
+      );
+      ring.rotation.x = -Math.PI / 2; ring.position.y = 0.04;
+      g.add(orb, ring);
+      g.position.set((Math.random() - 0.5) * 8.5, 0, (Math.random() - 0.5) * 4.5);
+      scene.add(g);
+      pickups.push({ ...pick, group: g, orb, life: 12 });
+      spawnBubble(g.position.clone().add(new THREE.Vector3(0, 1.0, 0)), '✨ ' + pick.label, '#fef08a', '#1c1917');
+    }
+
+    function clearArenaEntities() {
+      enemies.forEach(e => scene.remove(e.mesh.root));
+      enemies = [];
+      furTufts.forEach(t => scene.remove(t));
+      furTufts = [];
+      pickups.forEach(p => scene.remove(p.group));
+      pickups = [];
+      shockwaves.forEach(sw => scene.remove(sw.mesh));
+      shockwaves = [];
+    }
+
+    function rebuildPlayer() {
+      const prevPos = playerCat ? playerCat.root.position.clone() : new THREE.Vector3(-2.4, 0, 0.4);
+      if (playerCat) scene.remove(playerCat.root);
+      playerCat = buildCatMesh(state.catConfig, 1.0);
+      playerCat.root.position.copy(prevPos);
+      playerCat.shieldBox.visible = combat.pShield;
+      scene.add(playerCat.root);
+    }
+
+    function createEnemyEntity(cfg, x, z) {
+      const mesh = buildCatMesh({ ...cfg.style, accessory: 'none' }, cfg.scale || 1.0);
+      mesh.root.position.set(x, 0, z);
+      mesh.root.rotation.y = -Math.PI / 2;
+      scene.add(mesh.root);
+      return {
+        cfg,
+        mesh,
+        spirit: cfg.maxSpirit,
+        maxSpirit: cfg.maxSpirit,
+        morale: 0,
+        tufts: 0,
+        state: 'idle', // idle | windup | stun | fly
+        stateTimer: 0.8 + Math.random() * 0.5,
+        lunge: 0,
+        fly: null,
+        dead: false
+      };
+    }
+
+    function startMatch() {
+      clearArenaEntities();
+      rebuildPlayer();
+      playerCat.root.position.set(-2.5, 0, 0.3);
+      playerCat.root.rotation.set(0, Math.PI / 2, 0);
+
+      combat.active = true;
+      combat.ended = false;
+      combat.pSpirit = 100;
+      combat.pMorale = 0;
+      combat.pTufts = 0;
+      combat.pCombo = 0;
+      combat.pComboTimer = 0;
+      combat.pHissTimer = 0;
+      combat.pDodgeTimer = 0;
+      combat.pLunge = 0;
+      combat.pCatnipTimer = 0;
+      combat.pShield = false;
+      combat.pFly = null;
+      combat.cds = { laowu: 0, neige: 0, slap: 0, hiss: 0, dodge: 0 };
+      combat.grappleActive = false;
+      combat.pickupSpawnTimer = 5.5;
+      playerCat.shieldBox.visible = false;
+
+      document.getElementById('grapple-overlay').classList.add('hidden');
+      document.getElementById('result-modal').classList.add('hidden');
+
+      if (state.gameMode === 'ladder') {
+        const st = LADDER_STAGES[state.stageIdx] || LADDER_STAGES[0];
+        enemies.push(createEnemyEntity(st, 2.5, 0.3));
+      } else {
+        // Endless Street Brawl: spawn 1 or 2 cats scaling with wave!
+        const count = state.brawlWave >= 2 ? 2 : 1;
+        for (let i = 0; i < count; i++) {
+          const base = LADDER_STAGES[(state.brawlWave + i - 1) % LADDER_STAGES.length];
+          const waveScale = 1 + (state.brawlWave - 1) * 0.12;
+          const cfg = {
+            ...base,
+            name: `${base.name}#${i + 1}`,
+            maxSpirit: Math.round(85 * waveScale),
+            aggro: base.aggro * (0.9 + state.brawlWave * 0.06),
+            rewardCoins: 14 + state.brawlWave * 5,
+            rewardMianzi: 4 + state.brawlWave * 2
+          };
+          enemies.push(createEnemyEntity(cfg, 2.6 + i * 1.1, i === 0 ? -0.9 : 1.3));
+        }
+      }
+      updateAllUI();
+    }
+
+    function getNearestAliveEnemy() {
+      let best = null, bestD = Infinity;
+      enemies.forEach(e => {
+        if (e.dead) return;
+        const d = playerCat.root.position.distanceTo(e.mesh.root.position);
+        if (d < bestD) { bestD = d; best = e; }
+      });
+      return best;
+    }
+
+    function getSlapTier(morale) {
+      const dmgMult = (1 + (state.upgrades.paw - 1) * 0.18) * (combat.pCatnipTimer > 0 ? 1.35 : 1.0);
+      const critBonus = state.catConfig.accessory === 'melon' ? 1.2 : 1.0;
+      if (morale >= 75) return { tier: 3, label: '飞爪暴击', dmg: Math.round(28 * dmgMult * critBonus), cost: 65, knock: 1.5 };
+      if (morale >= 35) return { tier: 2, label: '重拍', dmg: Math.round(16 * dmgMult), cost: 32, knock: 0.75 };
+      return { tier: 1, label: '轻拍', dmg: Math.round(9 * dmgMult), cost: 0, knock: 0.3 };
+    }
+
+    function damageEnemy(enemy, dmg, knockDir) {
+      if (enemy.dead || combat.ended) return;
+      enemy.spirit = Math.max(0, enemy.spirit - dmg);
+      const lostPct = (enemy.maxSpirit - enemy.spirit) / enemy.maxSpirit;
+      const targetTufts = Math.min(10, Math.floor(lostPct * 10));
+      while (enemy.tufts < targetTufts) {
+        enemy.tufts++;
+        spawnFurTuft(enemy.mesh.furColor, enemy.mesh.root.position.x, enemy.mesh.root.position.z);
+      }
+      spawnBurstParticles(enemy.mesh.root.position.clone().add(new THREE.Vector3(0, 0.9, 0)), enemy.mesh.furColor, 7);
+
+      if (knockDir) {
+        enemy.mesh.root.position.x = Math.max(-5.8, Math.min(5.8, enemy.mesh.root.position.x + knockDir.x));
+        enemy.mesh.root.position.z = Math.max(-3.0, Math.min(3.2, enemy.mesh.root.position.z + knockDir.z));
+      }
+
+      if (enemy.spirit <= 0) {
+        enemy.dead = true;
+        enemy.state = 'fly';
+        enemy.fly = { vx: (knockDir ? knockDir.x * 3.5 : 4.2), vy: 7.5, vz: -2.2 };
+        sfx.slap(3);
+        addShake(0.32, 0.22);
+        hitstopTimer = 0.08;
+
+        // Check if all enemies defeated
+        if (enemies.every(e => e.dead)) finishMatch(true);
+      }
+      updateAllUI();
+    }
+
+    function damagePlayer(dmg, fromEnemy) {
+      if (combat.ended || combat.pDodgeTimer > 0) return;
+
+      // Perfect Parry check!
+      if (combat.pHissTimer > 0) {
+        sfx.parry();
+        hitstopTimer = 0.09;
+        addShake(0.25, 0.16);
+        spawnShockwave(playerCat.root.position, 0x38bdf8);
+        const bonusMorale = 38 + state.upgrades.parry * 6;
+        combat.pMorale = Math.min(100, combat.pMorale + bonusMorale);
+        if (state.catConfig.accessory === 'bow') {
+          combat.pSpirit = Math.min(100, combat.pSpirit + 15);
+        }
+        if (fromEnemy && !fromEnemy.dead) {
+          fromEnemy.state = 'stun';
+          fromEnemy.stateTimer = 1.45 + state.upgrades.parry * 0.15;
+          fromEnemy.morale = Math.max(0, fromEnemy.morale - 35);
+          spawnBubble(fromEnemy.mesh.root.position.clone().add(new THREE.Vector3(0, 1.3, 0)), '⚡ 完美弹反！晕眩！', '#38bdf8', '#0c4a6e');
+          damageEnemy(fromEnemy, 8 + state.upgrades.parry * 3, null);
+        }
+        updateAllUI();
+        return;
+      }
+
+      // Shield pickup blocks 1 hit!
+      if (combat.pShield) {
+        combat.pShield = false;
+        playerCat.shieldBox.visible = false;
+        sfx.parry();
+        spawnBubble(playerCat.root.position.clone().add(new THREE.Vector3(0, 1.2, 0)), '📦 纸箱抵挡伤害！', '#f59e0b', '#ffffff');
+        return;
+      }
+
+      combat.pSpirit = Math.max(0, combat.pSpirit - dmg);
+      combat.pCombo = 0;
+      addShake(0.2, 0.14);
+      const targetTufts = Math.min(10, Math.floor((100 - combat.pSpirit) / 10));
+      while (combat.pTufts < targetTufts) {
+        combat.pTufts++;
+        spawnFurTuft(playerCat.furColor, playerCat.root.position.x, playerCat.root.position.z);
+      }
+      spawnBurstParticles(playerCat.root.position.clone().add(new THREE.Vector3(0, 0.9, 0)), playerCat.furColor, 6);
+
+      if (combat.pSpirit <= 0) finishMatch(false);
+      updateAllUI();
+    }
+
+    function finishMatch(won) {
+      combat.ended = true;
+      combat.active = false;
+      combat.grappleActive = false;
+      document.getElementById('grapple-overlay').classList.add('hidden');
+
+      const btnPrimary = document.getElementById('btn-res-primary');
+      if (won) {
+        sfx.win();
+        if (state.gameMode === 'ladder') {
+          const st = LADDER_STAGES[state.stageIdx];
+          state.coins += st.rewardCoins;
+          state.mianzi += st.rewardMianzi;
+          if (state.stageIdx < LADDER_STAGES.length - 1) {
+            state.maxUnlockedStage = Math.max(state.maxUnlockedStage, state.stageIdx + 1);
+            btnPrimary.textContent = '🥊 挑战下一关';
+          } else {
+            btnPrimary.textContent = '🔥 再战老吴王';
+          }
+          document.getElementById('res-icon').textContent = st.isBoss ? '👑' : '🏆';
+          document.getElementById('res-title').textContent = st.isBoss ? '登顶幸福镇霸主！' : `击败了 ${st.name}！`;
+          document.getElementById('res-desc').textContent = `${st.name} 掉了满地基米花，被你一巴掌拍飞！`;
+          document.getElementById('res-rewards').textContent = `🪙 金币 +${st.rewardCoins}  |  🏆 面子 +${st.rewardMianzi}`;
+        } else {
+          const rewC = 16 + state.brawlWave * 6;
+          const rewM = 5 + state.brawlWave * 2;
+          state.coins += rewC;
+          state.mianzi += rewM;
+          state.brawlWave++;
+          state.bestBrawlWave = Math.max(state.bestBrawlWave, state.brawlWave);
+          document.getElementById('res-icon').textContent = '🔥';
+          document.getElementById('res-title').textContent = `第 ${state.brawlWave - 1} 波乱斗清场！`;
+          document.getElementById('res-desc').textContent = '下一波将迎来更猛的街区猫群，做好弹反准备！';
+          document.getElementById('res-rewards').textContent = `🪙 金币 +${rewC}  |  🏆 面子 +${rewM}`;
+          btnPrimary.textContent = `🔥 进入第 ${state.brawlWave} 波`;
+        }
+      } else {
+        combat.pFly = { vx: -4.2, vy: 7.0, vz: -2.0 };
+        state.coins += 6;
+        document.getElementById('res-icon').textContent = '🐱💨';
+        document.getElementById('res-title').textContent = '战意清零！';
+        document.getElementById('res-desc').textContent = '别慌！去特训馆升级铁砂猫掌，红光预警时按哈气弹反直接反杀！';
+        document.getElementById('res-rewards').textContent = '安慰奖：🪙 金币 +6（基米永远不会受伤）';
+        btnPrimary.textContent = '🔄 重新挑战';
+      }
+      saveState();
+      updateAllUI();
+      setTimeout(() => document.getElementById('result-modal').classList.remove('hidden'), 750);
+    }
+
+    function triggerGrapple(enemy) {
+      combat.grappleActive = true;
+      combat.grappleVal = 50;
+      combat.grappleTimer = 3.8;
+      combat.grappleEnemy = enemy;
+      document.getElementById('grapple-overlay').classList.remove('hidden');
+      document.getElementById('grapple-bar').style.width = '50%';
+      spawnBubble(enemy.mesh.root.position.clone().add(new THREE.Vector3(0, 1.3, 0)), '⚡ 滚地纠缠！狂点！', '#f97316', '#ffffff');
+    }
+
+    function mashGrapple() {
+      if (!combat.grappleActive) return;
+      sfx.slap(1);
+      combat.grappleVal = Math.min(100, combat.grappleVal + 10);
+      document.getElementById('grapple-bar').style.width = combat.grappleVal + '%';
+      if (combat.grappleVal >= 100) resolveGrapple(true);
+    }
+
+    function resolveGrapple(won) {
+      const e = combat.grappleEnemy;
+      combat.grappleActive = false;
+      document.getElementById('grapple-overlay').classList.add('hidden');
+      if (won && e && !e.dead) {
+        sfx.slap(3);
+        addShake(0.28, 0.18);
+        spawnBubble(e.mesh.root.position.clone().add(new THREE.Vector3(0, 1.3, 0)), '纠缠大胜！掉毛x2', '#22c55e', '#ffffff');
+        damageEnemy(e, 26, new THREE.Vector3(1.5, 0, 0));
+      } else {
+        sfx.slap(2);
+        spawnBubble(playerCat.root.position.clone().add(new THREE.Vector3(0, 1.3, 0)), '被压制了！', '#ef4444', '#ffffff');
+        damagePlayer(18, e);
+      }
+    }
+
+    function useSkill(sk) {
+      if (!combat.active || combat.ended || paused) return;
+      sfx.init();
+      if (combat.grappleActive) {
+        if (sk === 'slap') mashGrapple();
+        return;
+      }
+      if (combat.cds[sk] > 0) return;
+
+      const pPos = playerCat.root.position.clone().add(new THREE.Vector3(0, 1.25, 0));
+      const voiceMult = 1 + (state.upgrades.voice - 1) * 0.22;
+      const target = getNearestAliveEnemy();
+
+      if (sk === 'laowu') {
+        combat.cds.laowu = 2.6;
+        sfx.laowu();
+        combat.pMorale = Math.min(100, combat.pMorale + Math.round(32 * voiceMult));
+        spawnShockwave(playerCat.root.position, 0xfacc15);
+        spawnBubble(pPos, '老吴~~~ (+士气)', '#fde047', '#713f12');
+        // Push nearby enemies slightly back
+        enemies.forEach(e => {
+          if (e.dead) return;
+          const d = e.mesh.root.position.distanceTo(playerCat.root.position);
+          if (d < 3.0) {
+            const push = e.mesh.root.position.clone().sub(playerCat.root.position).normalize().multiplyScalar(0.9);
+            e.mesh.root.position.x = Math.max(-5.8, Math.min(5.8, e.mesh.root.position.x + push.x));
+            e.mesh.root.position.z = Math.max(-3.0, Math.min(3.2, e.mesh.root.position.z + push.z));
+          }
+        });
+      } else if (sk === 'neige') {
+        combat.cds.neige = 2.8;
+        sfx.neige();
+        combat.pMorale = Math.min(100, combat.pMorale + Math.round(20 * voiceMult));
+        spawnBubble(pPos, '内个内个！(破防)', '#fb923c', '#ffffff');
+        if (target) {
+          target.morale = Math.max(0, target.morale - 28);
+          if (target.state === 'windup') {
+            target.state = 'stun';
+            target.stateTimer = 1.0;
+            spawnBubble(target.mesh.root.position.clone().add(new THREE.Vector3(0, 1.3, 0)), '被打断了！', '#fb923c', '#ffffff');
+          }
+        }
+      } else if (sk === 'hiss') {
+        combat.cds.hiss = 1.65;
+        combat.pHissTimer = 0.52 + (state.upgrades.parry - 1) * 0.08;
+        sfx.hiss();
+        spawnBubble(pPos, '哈——！(弹反架势)', '#38bdf8', '#0c4a6e');
+      } else if (sk === 'dodge') {
+        const shadeMult = state.catConfig.accessory === 'shades' ? 0.75 : 1.0;
+        combat.cds.dodge = Math.max(0.65, (1.4 - (state.upgrades.speed - 1) * 0.12) * shadeMult);
+        combat.pDodgeTimer = 0.28;
+        sfx.dodge();
+        let dx = (keys.d ? 1 : 0) - (keys.a ? 1 : 0);
+        let dz = (keys.s ? 1 : 0) - (keys.w ? 1 : 0);
+        if (dx === 0 && dz === 0) dx = -1; // default backstep
+        combat.pDodgeDir.set(dx, 0, dz).normalize();
+        spawnBurstParticles(playerCat.root.position.clone().add(new THREE.Vector3(0, 0.3, 0)), 0xe7e5e4, 5);
+      } else if (sk === 'slap') {
+        const slapCd = combat.pCatnipTimer > 0 ? 0.24 : 0.36;
+        combat.cds.slap = slapCd;
+        combat.pLunge = 0.18;
+        combat.pPawSide *= -1;
+        const tier = getSlapTier(combat.pMorale);
+
+        if (!target || playerCat.root.position.distanceTo(target.mesh.root.position) > 3.1) {
+          sfx.slap(1);
+          spawnBubble(pPos, '拍空了！走近点', '#e7e5e4', '#44403c');
+        } else {
+          // 15% grapple chance if enemy is also winding up up close!
+          if (target.state === 'windup' && playerCat.root.position.distanceTo(target.mesh.root.position) < 2.1 && Math.random() < 0.22) {
+            triggerGrapple(target);
+          } else {
+            combat.pCombo++;
+            combat.pComboTimer = 2.0;
+            const comboBonus = combat.pCombo >= 3 ? 1.25 : 1.0;
+            const totalDmg = Math.round(tier.dmg * comboBonus);
+            combat.pMorale = Math.max(0, combat.pMorale - tier.cost);
+            sfx.slap(tier.tier);
+            if (tier.tier >= 2 || combat.pCombo >= 3) {
+              hitstopTimer = tier.tier === 3 ? 0.065 : 0.03;
+              addShake(tier.tier === 3 ? 0.26 : 0.12, 0.14);
+            }
+            const dir = target.mesh.root.position.clone().sub(playerCat.root.position).normalize().multiplyScalar(tier.knock);
+            const txt = tier.tier === 3 ? '💥 飞爪暴击！' : (combat.pCombo >= 3 ? `🔥 ${combat.pCombo}连上勾爪！` : `${tier.label}！`);
+            spawnBubble(target.mesh.root.position.clone().add(new THREE.Vector3(0, 1.3, 0)), txt, tier.tier === 3 ? '#ef4444' : '#f97316', '#ffffff');
+            damageEnemy(target, totalDmg, dir);
+          }
+        }
+      }
+      updateAllUI();
+    }
+
+    // ==================== UI RENDERERS ====================
+    function updateAllUI() {
+      document.getElementById('hud-cat-name').textContent = state.catName;
+      document.getElementById('hud-coins').textContent = state.coins;
+      document.getElementById('hud-mianzi').textContent = state.mianzi;
+      document.getElementById('up-coins').textContent = state.coins;
+
+      const stageBadge = document.getElementById('hud-stage-badge');
+      stageBadge.textContent = state.gameMode === 'ladder' ? `第${state.stageIdx + 1}/${LADDER_STAGES.length}关` : `第${state.brawlWave}波乱斗`;
+
+      const buffTag = document.getElementById('hud-buff-tag');
+      if (combat.pCatnipTimer > 0) {
+        buffTag.classList.remove('hidden');
+        buffTag.textContent = `🌿狂暴 ${Math.ceil(combat.pCatnipTimer)}s`;
+      } else if (combat.pShield) {
+        buffTag.classList.remove('hidden');
+        buffTag.textContent = '📦纸箱盾';
+      } else {
+        buffTag.classList.add('hidden');
+      }
+
+      document.getElementById('f-p-name').textContent = state.catName;
+      document.getElementById('f-p-tufts').textContent = combat.pTufts;
+      document.getElementById('f-p-morale').textContent = Math.round(combat.pMorale);
+      document.getElementById('f-p-morale-bar').style.width = combat.pMorale + '%';
+      const pTier = getSlapTier(combat.pMorale);
+      document.getElementById('f-p-next').textContent = pTier.label;
+      document.getElementById('sk-slap-label').textContent = pTier.label;
+      document.getElementById('sk-slap').classList.toggle('pulse-gold', pTier.tier === 3);
+
+      const comboEl = document.getElementById('f-combo-badge');
+      if (combat.pCombo >= 2) {
+        comboEl.classList.remove('hidden');
+        comboEl.textContent = `${combat.pCombo}连击`;
+      } else {
+        comboEl.classList.add('hidden');
+      }
+
+      const target = getNearestAliveEnemy() || enemies[0];
+      if (target) {
+        document.getElementById('f-e-name').textContent = target.cfg.name;
+        document.getElementById('f-e-tufts').textContent = target.tufts;
+        document.getElementById('f-e-morale').textContent = Math.round(target.morale);
+        document.getElementById('f-e-morale-bar').style.width = target.morale + '%';
+        document.getElementById('f-e-tail-hint').textContent = target.state === 'stun' ? '💫晕眩!' : (target.morale >= 75 ? '高士气!' : (target.morale >= 35 ? '中士气' : '低士气'));
+      }
+
+      // Mode tab highlight
+      const isLadder = state.gameMode === 'ladder';
+      document.getElementById('mode-ladder').className = `px-2.5 py-1 rounded-lg text-xs font-black transition ${isLadder ? 'bg-amber-500 text-stone-950' : 'text-amber-100 hover:bg-amber-800/70'}`;
+      document.getElementById('mode-brawl').className = `px-2.5 py-1 rounded-lg text-xs font-black transition ${!isLadder ? 'bg-orange-500 text-white' : 'text-amber-100 hover:bg-amber-800/70'}`;
+    }
+
+    function renderUpgradesModal() {
+      document.getElementById('up-coins').textContent = state.coins;
+      const list = document.getElementById('upgrade-list');
+      list.innerHTML = '';
+
+      UPGRADES.forEach(u => {
+        const lv = state.upgrades[u.id] || 1;
+        const isMax = lv >= u.maxLv;
+        const cost = u.baseCost + (lv - 1) * 12;
+        const card = document.createElement('div');
+        card.className = 'bg-amber-50 border border-amber-700/30 rounded-xl p-2.5 flex flex-col justify-between gap-2';
+        card.innerHTML = `
+          <div class="flex items-start gap-2">
+            <span class="text-2xl">${u.icon}</span>
+            <div>
+              <div class="font-black text-xs text-amber-950">${u.name} <span class="text-orange-600">Lv.${lv}/${u.maxLv}</span></div>
+              <div class="text-[11px] text-amber-800">${u.desc}</div>
+            </div>
+          </div>
+          <button data-up="${u.id}" ${isMax ? 'disabled' : ''} class="w-full py-1.5 rounded-lg text-xs font-black ${isMax ? 'bg-emerald-700/25 text-emerald-900' : 'bg-orange-600 hover:bg-orange-500 text-white'}">
+            ${isMax ? '✅ 已满级' : `🪙 ${cost} 金币升级`}
+          </button>`;
+        list.appendChild(card);
+      });
+
+      ACCESSORIES.filter(a => a.cost > 0).forEach(a => {
+        const owned = state.ownedAcc.includes(a.id);
+        const equipped = state.catConfig.accessory === a.id;
+        const card = document.createElement('div');
+        card.className = 'bg-amber-50 border border-amber-700/30 rounded-xl p-2.5 flex flex-col justify-between gap-2';
+        card.innerHTML = `
+          <div class="flex items-start gap-2">
+            <span class="text-2xl">${a.icon}</span>
+            <div>
+              <div class="font-black text-xs text-amber-950">${a.name}</div>
+              <div class="text-[11px] text-amber-800">${a.perk}</div>
+            </div>
+          </div>
+          <button data-acc="${a.id}" class="w-full py-1.5 rounded-lg text-xs font-black ${equipped ? 'bg-emerald-700 text-white' : (owned ? 'bg-amber-800 text-white' : 'bg-sky-600 hover:bg-sky-500 text-white')}">
+            ${equipped ? '✅ 已穿戴' : (owned ? '点击穿戴' : `🪙 ${a.cost} 金币解锁`)}
+          </button>`;
+        list.appendChild(card);
+      });
+
+      list.querySelectorAll('button[data-up]').forEach(btn => {
+        btn.addEventListener('click', () => {
+          const u = UPGRADES.find(x => x.id === btn.dataset.up);
+          const lv = state.upgrades[u.id] || 1;
+          const cost = u.baseCost + (lv - 1) * 12;
+          if (lv >= u.maxLv) return;
+          if (state.coins < cost) { showToast('金币不够啦！多赢一局再来升级～'); return; }
+          state.coins -= cost;
+          state.upgrades[u.id] = lv + 1;
+          sfx.pickup();
+          saveState(); updateAllUI(); renderUpgradesModal();
+        });
+      });
+      list.querySelectorAll('button[data-acc]').forEach(btn => {
+        btn.addEventListener('click', () => {
+          const a = ACCESSORIES.find(x => x.id === btn.dataset.acc);
+          if (!state.ownedAcc.includes(a.id)) {
+            if (state.coins < a.cost) { showToast('金币不够啦！'); return; }
+            state.coins -= a.cost;
+            state.ownedAcc.push(a.id);
+          }
+          state.catConfig.accessory = a.id;
+          sfx.pickup();
+          rebuildPlayer();
+          saveState(); updateAllUI(); renderUpgradesModal(); renderAccessoryButtons();
+        });
+      });
+    }
+
+    function renderAccessoryButtons() {
+      const wrap = document.getElementById('accessory-buttons');
+      wrap.innerHTML = '';
+      ACCESSORIES.filter(a => state.ownedAcc.includes(a.id)).forEach(a => {
+        const b = document.createElement('button');
+        const active = state.catConfig.accessory === a.id;
+        b.className = `px-2.5 py-1 rounded-lg text-xs font-bold border ${active ? 'bg-orange-600 text-white border-orange-700' : 'bg-amber-100 text-amber-950 border-amber-700/30'}`;
+        b.textContent = `${a.icon} ${a.name}`;
+        b.addEventListener('click', () => {
+          state.catConfig.accessory = a.id;
+          rebuildPlayer(); saveState(); renderAccessoryButtons();
+        });
+        wrap.appendChild(b);
+      });
+    }
+
+    function renderLeaderboard() {
+      const rows = [
+        ...LADDER_STAGES.map(s => ({ name: s.name, title: s.title, mianzi: s.mianzi, me: false })),
+        { name: state.catName + ' · 我', title: `乱斗最高第${state.bestBrawlWave}波`, mianzi: state.mianzi, me: true }
+      ].sort((a, b) => b.mianzi - a.mianzi);
+      const tb = document.getElementById('lb-tbody');
+      tb.innerHTML = '';
+      rows.forEach((r, i) => {
+        const tr = document.createElement('tr');
+        if (r.me) tr.className = 'bg-amber-200/80';
+        const m = i === 0 ? '🥇 1' : i === 1 ? '🥈 2' : i === 2 ? '🥉 3' : String(i + 1);
+        tr.innerHTML = `<td class="py-1.5 pl-1">${m}</td><td class="py-1.5">${r.name}</td><td class="py-1.5 text-amber-800">${r.title}</td><td class="py-1.5 pr-1 text-right text-orange-700">${r.mianzi}</td>`;
+        tb.appendChild(tr);
+      });
+    }
+
+    // ==================== CONTROLS & EVENTS ====================
+    const keys = { w: false, a: false, s: false, d: false };
+
+    function handleResize() {
+      if (window.innerWidth > window.innerHeight && document.body.classList.contains('css-landscape')) {
+        document.body.classList.remove('css-landscape');
+      }
+      if (!camera || !renderer) return;
+      const sz = getStageSize();
+      const w = Math.max(1, sz.w), h = Math.max(1, sz.h);
+      camera.aspect = w / h;
+      camera.fov = (h < 480 && w > h) ? 50 : 45;
+      camera.updateProjectionMatrix();
+      renderer.setSize(w, h);
+    }
+
+    function enterLandscapeMode() {
+      sfx.init();
+      if (window.innerHeight > window.innerWidth) document.body.classList.add('css-landscape');
+      document.body.classList.add('bypass-portrait');
+      handleResize();
+      setTimeout(handleResize, 80);
+      const el = document.documentElement;
+      const reqFs = el.requestFullscreen || el.webkitRequestFullscreen || el.msRequestFullscreen;
+      if (reqFs) {
+        try {
+          Promise.resolve(reqFs.call(el)).then(() => {
+            if (screen.orientation && screen.orientation.lock) {
+              screen.orientation.lock('landscape').then(() => {
+                document.body.classList.remove('css-landscape');
+                handleResize();
+              }).catch(() => {});
+            }
+          }).catch(() => {});
+        } catch (e) {}
+      }
+    }
+
+    function bindEvents() {
+      // Portrait overlay & fullscreen
+      document.getElementById('btn-force-landscape').addEventListener('click', enterLandscapeMode);
+      document.getElementById('btn-bypass-portrait').addEventListener('click', () => {
+        document.body.classList.add('bypass-portrait'); handleResize();
+      });
+      document.getElementById('btn-fullscreen').addEventListener('click', () => {
+        if (window.innerHeight > window.innerWidth) {
+          document.body.classList.toggle('css-landscape');
+          handleResize(); setTimeout(handleResize, 80); return;
+        }
+        if (!document.fullscreenElement && !document.webkitFullscreenElement) enterLandscapeMode();
+        else {
+          const ex = document.exitFullscreen || document.webkitExitFullscreen;
+          if (ex) Promise.resolve(ex.call(document)).catch(() => {});
+        }
+      });
+      document.getElementById('btn-mute').addEventListener('click', (e) => {
+        sfx.muted = !sfx.muted;
+        e.currentTarget.textContent = sfx.muted ? '🔇' : '🔊';
+      });
+
+      // Core mode switchers
+      document.getElementById('mode-ladder').addEventListener('click', () => {
+        state.gameMode = 'ladder';
+        startMatch();
+      });
+      document.getElementById('mode-brawl').addEventListener('click', () => {
+        state.gameMode = 'brawl';
+        state.brawlWave = 1;
+        startMatch();
+      });
+
+      // Modals
+      document.getElementById('btn-open-upgrade').addEventListener('click', () => {
+        paused = true; renderUpgradesModal();
+        document.getElementById('modal-upgrade').classList.remove('hidden');
+      });
+      document.getElementById('btn-open-cat').addEventListener('click', () => {
+        paused = true; renderAccessoryButtons();
+        document.getElementById('modal-cat').classList.remove('hidden');
+      });
+      document.getElementById('btn-open-lb').addEventListener('click', () => {
+        paused = true; renderLeaderboard();
+        document.getElementById('modal-lb').classList.remove('hidden');
+      });
+      document.querySelectorAll('[data-close-modal]').forEach(btn => {
+        btn.addEventListener('click', () => {
+          document.getElementById(btn.dataset.closeModal).classList.add('hidden');
+          paused = false;
+        });
+      });
+
+      // Result modal actions
+      document.getElementById('btn-res-primary').addEventListener('click', () => {
+        if (state.gameMode === 'ladder' && enemies.every(e => e.dead) && state.stageIdx < LADDER_STAGES.length - 1) {
+          state.stageIdx++;
+        }
+        startMatch();
+      });
+      document.getElementById('btn-res-upgrade').addEventListener('click', () => {
+        document.getElementById('result-modal').classList.add('hidden');
+        paused = true; renderUpgradesModal();
+        document.getElementById('modal-upgrade').classList.remove('hidden');
+      });
+
+      // Combat skill buttons (pointerdown for instant zero-lag mobile response!)
+      ['laowu', 'neige', 'slap', 'hiss', 'dodge'].forEach(sk => {
+        document.getElementById('sk-' + sk).addEventListener('pointerdown', (e) => {
+          e.preventDefault(); useSkill(sk);
+        });
+      });
+      document.getElementById('btn-grapple-mash').addEventListener('pointerdown', (e) => {
+        e.preventDefault(); mashGrapple();
+      });
+
+      // Multi-touch D-pad
+      document.querySelectorAll('.move-btn').forEach(btn => {
+        const map = { up: 'w', down: 's', left: 'a', right: 'd' };
+        const k = map[btn.dataset.dir];
+        const on = (e) => { e.preventDefault(); sfx.init(); keys[k] = true; };
+        const off = () => { keys[k] = false; };
+        btn.addEventListener('pointerdown', on);
+        btn.addEventListener('pointerup', off);
+        btn.addEventListener('pointercancel', off);
+        btn.addEventListener('pointerleave', off);
+      });
+
+      // Quick Cat Customizer
+      const presetGrid = document.getElementById('preset-grid');
+      PRESETS.forEach(p => {
+        const b = document.createElement('button');
+        b.className = 'flex items-center gap-1 px-2 py-1.5 rounded-lg bg-amber-100 hover:bg-amber-200 border border-amber-700/30 font-bold text-amber-950';
+        b.innerHTML = `<span class="w-3 h-3 rounded-full border border-black/30 shrink-0" style="background:${p.furColor}"></span><span class="truncate">${p.name}</span>`;
+        b.addEventListener('click', () => {
+          Object.assign(state.catConfig, { furColor: p.furColor, patternColor: p.patternColor, pattern: p.pattern, fluff: p.fluff, chonk: p.chonk });
+          document.getElementById('sl-furColor').value = p.furColor;
+          document.getElementById('sl-pattern').value = p.pattern;
+          document.getElementById('sl-fluff').value = p.fluff;
+          document.getElementById('val-fluff').textContent = p.fluff.toFixed(2);
+          document.getElementById('sl-chonk').value = p.chonk;
+          document.getElementById('val-chonk').textContent = p.chonk.toFixed(2);
+          rebuildPlayer(); saveState(); sfx.neige();
+        });
+        presetGrid.appendChild(b);
+      });
+      document.getElementById('input-cat-name').value = state.catName;
+      document.getElementById('input-cat-name').addEventListener('input', (e) => {
+        state.catName = e.target.value.trim() || '我家基米'; updateAllUI(); saveState();
+      });
+      document.getElementById('sl-furColor').addEventListener('input', (e) => { state.catConfig.furColor = e.target.value; rebuildPlayer(); saveState(); });
+      document.getElementById('sl-pattern').addEventListener('change', (e) => { state.catConfig.pattern = e.target.value; rebuildPlayer(); saveState(); });
+      ['fluff', 'chonk'].forEach(k => {
+        document.getElementById('sl-' + k).addEventListener('input', (e) => {
+          state.catConfig[k] = parseFloat(e.target.value);
+          document.getElementById('val-' + k).textContent = state.catConfig[k].toFixed(2);
+          rebuildPlayer(); saveState();
+        });
+      });
+      document.getElementById('input-cat-photo').addEventListener('change', (e) => {
+        const f = e.target.files && e.target.files[0]; if (!f) return;
+        const r = new FileReader();
+        r.onload = (ev) => {
+          const img = new Image();
+          img.onload = () => {
+            const c = document.createElement('canvas'); c.width = 24; c.height = 24;
+            const ctx = c.getContext('2d'); ctx.drawImage(img, 0, 0, 24, 24);
+            const d = ctx.getImageData(4, 4, 16, 16).data;
+            let R = 0, G = 0, B = 0, n = 0;
+            for (let i = 0; i < d.length; i += 4) { R += d[i]; G += d[i + 1]; B += d[i + 2]; n++; }
+            const hex = (v) => Math.max(0, Math.min(255, Math.round(v))).toString(16).padStart(2, '0');
+            state.catConfig.furColor = '#' + hex(R / n) + hex(G / n) + hex(B / n);
+            state.catConfig.patternColor = '#' + hex((R / n) * 0.65) + hex((G / n) * 0.65) + hex((B / n) * 0.65);
+            document.getElementById('sl-furColor').value = state.catConfig.furColor;
+            rebuildPlayer(); saveState(); sfx.pickup();
+            showToast('✨ 已提取猫咪照片毛色！');
+          };
+          img.src = ev.target.result;
+        };
+        r.readAsDataURL(f);
+      });
+
+      // Keyboard & Mouse desktop controls
+      window.addEventListener('keydown', (e) => {
+        if (document.activeElement && document.activeElement.tagName === 'INPUT') return;
+        const k = e.key.toLowerCase();
+        if (k === 'w' || k === 'arrowup') keys.w = true;
+        if (k === 's' || k === 'arrowdown') keys.s = true;
+        if (k === 'a' || k === 'arrowleft') keys.a = true;
+        if (k === 'd' || k === 'arrowright') keys.d = true;
+        if (k === 'q') useSkill('laowu');
+        else if (k === 'e') useSkill('neige');
+        else if (k === 'j') useSkill('slap');
+        else if (k === 'k') useSkill('hiss');
+        else if (k === 'shift') useSkill('dodge');
+        else if (k === ' ') { e.preventDefault(); if (combat.grappleActive) mashGrapple(); else useSkill('slap'); }
+      });
+      window.addEventListener('keyup', (e) => {
+        const k = e.key.toLowerCase();
+        if (k === 'w' || k === 'arrowup') keys.w = false;
+        if (k === 's' || k === 'arrowdown') keys.s = false;
+        if (k === 'a' || k === 'arrowleft') keys.a = false;
+        if (k === 'd' || k === 'arrowright') keys.d = false;
+      });
+      if (renderer) {
+        renderer.domElement.addEventListener('contextmenu', e => e.preventDefault());
+        renderer.domElement.addEventListener('mousedown', e => {
+          if (e.button === 0) { if (combat.grappleActive) mashGrapple(); else useSkill('slap'); }
+          else if (e.button === 2) useSkill('hiss');
+        });
+      }
+
+      window.addEventListener('resize', handleResize);
+      window.addEventListener('orientationchange', () => { handleResize(); setTimeout(handleResize, 180); });
+      handleResize();
+    }
+
+    // ==================== MAIN GAME LOOP ====================
+    function animate() {
+      requestAnimationFrame(animate);
+      const rawDt = Math.min(0.05, clock.getDelta());
+      const elapsed = clock.elapsedTime;
+
+      if (paused) { renderer.render(scene, camera); return; }
+      if (hitstopTimer > 0) {
+        hitstopTimer -= rawDt;
+        renderer.render(scene, camera);
+        return;
+      }
+      const dt = rawDt;
+
+      // Cooldown UI
+      Object.keys(combat.cds).forEach(k => {
+        if (combat.cds[k] > 0) {
+          combat.cds[k] = Math.max(0, combat.cds[k] - dt);
+          const btn = document.getElementById('sk-' + k);
+          if (btn) {
+            const mask = btn.querySelector('.cd-mask');
+            if (combat.cds[k] > 0) { mask.classList.remove('hidden'); mask.textContent = combat.cds[k].toFixed(1); btn.disabled = true; }
+            else { mask.classList.add('hidden'); btn.disabled = false; }
+          }
+        }
+      });
+
+      // Timers & Buffs
+      if (combat.pHissTimer > 0) combat.pHissTimer -= dt;
+      if (combat.pLunge > 0) combat.pLunge -= dt;
+      if (combat.pComboTimer > 0) {
+        combat.pComboTimer -= dt;
+        if (combat.pComboTimer <= 0) { combat.pCombo = 0; updateAllUI(); }
+      }
+      if (combat.pCatnipTimer > 0) {
+        combat.pCatnipTimer = Math.max(0, combat.pCatnipTimer - dt);
+        combat.pMorale = Math.min(100, combat.pMorale + 12 * dt);
+        if (Math.floor(elapsed * 2) !== Math.floor((elapsed - dt) * 2)) updateAllUI();
+      }
+
+      // Street Pickups Spawn & Collect
+      if (combat.active && !combat.ended) {
+        combat.pickupSpawnTimer -= dt;
+        if (combat.pickupSpawnTimer <= 0) {
+          combat.pickupSpawnTimer = 8.5 + Math.random() * 3.5;
+          spawnPickup();
+        }
+      }
+      for (let i = pickups.length - 1; i >= 0; i--) {
+        const pk = pickups[i];
+        pk.life -= dt;
+        pk.orb.rotation.y += dt * 2.5;
+        pk.orb.position.y = 0.55 + Math.sin(elapsed * 5) * 0.12;
+        if (playerCat && playerCat.root.position.distanceTo(pk.group.position) < 1.35) {
+          sfx.pickup();
+          if (pk.type === 'fish') {
+            combat.pSpirit = Math.min(100, combat.pSpirit + 24);
+            combat.pTufts = Math.max(0, Math.floor((100 - combat.pSpirit) / 10));
+            spawnBubble(playerCat.root.position.clone().add(new THREE.Vector3(0, 1.3, 0)), '🐟 吃了小鱼干！战意恢复！', '#38bdf8', '#0c4a6e');
+          } else if (pk.type === 'catnip') {
+            combat.pCatnipTimer = 7.5;
+            spawnBubble(playerCat.root.position.clone().add(new THREE.Vector3(0, 1.3, 0)), '🌿 超级猫薄荷！狂暴7秒！', '#22c55e', '#ffffff');
+          } else if (pk.type === 'shield') {
+            combat.pShield = true;
+            playerCat.shieldBox.visible = true;
+            spawnBubble(playerCat.root.position.clone().add(new THREE.Vector3(0, 1.3, 0)), '📦 套上纸箱护盾！', '#f59e0b', '#ffffff');
+          }
+          scene.remove(pk.group);
+          pickups.splice(i, 1);
+          updateAllUI();
+          continue;
+        }
+        if (pk.life <= 0) { scene.remove(pk.group); pickups.splice(i, 1); }
+      }
+
+      // Player Movement & Dodge
+      if (combat.active && !combat.ended && !combat.grappleActive && playerCat) {
+        const baseSpd = (3.4 + (state.upgrades.speed - 1) * 0.4) * (combat.pCatnipTimer > 0 ? 1.25 : 1.0);
+        if (combat.pDodgeTimer > 0) {
+          combat.pDodgeTimer -= dt;
+          playerCat.root.position.x += combat.pDodgeDir.x * 9.8 * dt;
+          playerCat.root.position.z += combat.pDodgeDir.z * 9.8 * dt;
+        } else {
+          let mx = (keys.d ? 1 : 0) - (keys.a ? 1 : 0);
+          let mz = (keys.s ? 1 : 0) - (keys.w ? 1 : 0);
+          if (mx !== 0 || mz !== 0) {
+            const len = Math.hypot(mx, mz);
+            playerCat.root.position.x += (mx / len) * baseSpd * dt;
+            playerCat.root.position.z += (mz / len) * baseSpd * dt;
+          }
+        }
+        playerCat.root.position.x = Math.max(-6.0, Math.min(6.0, playerCat.root.position.x));
+        playerCat.root.position.z = Math.max(-3.1, Math.min(3.3, playerCat.root.position.z));
+
+        const target = getNearestAliveEnemy();
+        if (target) {
+          const dx = target.mesh.root.position.x - playerCat.root.position.x;
+          const dz = target.mesh.root.position.z - playerCat.root.position.z;
+          playerCat.root.rotation.y = Math.atan2(dx, dz);
+        }
+      }
+
+      // Player Visuals (Tail height = Morale, Ring = Hiss/Super, Paw Slap Swing!)
+      if (playerCat) {
+        playerCat.tailPivot.rotation.x = -0.35 + (combat.pMorale / 100) * 1.9 + Math.sin(elapsed * 7) * 0.08;
+        playerCat.torsoGroup.position.y = 0.88 + (combat.pHissTimer > 0 ? 0.22 : 0) + (combat.pLunge > 0 ? 0.14 : 0);
+        playerCat.legs[0].rotation.x = (combat.pLunge > 0 && combat.pPawSide > 0) ? -1.4 : 0;
+        playerCat.legs[1].rotation.x = (combat.pLunge > 0 && combat.pPawSide < 0) ? -1.4 : 0;
+        if (combat.pHissTimer > 0) {
+          playerCat.ringMat.color.setHex(0x38bdf8); playerCat.ringMat.opacity = 0.85;
+        } else if (combat.pMorale >= 75) {
+          playerCat.ringMat.color.setHex(0xfacc15); playerCat.ringMat.opacity = 0.65;
+        } else {
+          playerCat.ringMat.opacity = 0;
+        }
+        if (combat.pFly) {
+          playerCat.root.position.x += combat.pFly.vx * dt;
+          playerCat.root.position.y += combat.pFly.vy * dt;
+          playerCat.root.position.z += combat.pFly.vz * dt;
+          playerCat.root.rotation.z += 11 * dt;
+          combat.pFly.vy -= 15 * dt;
+          if (playerCat.root.position.y < 0) { playerCat.root.position.y = 0; combat.pFly = null; }
+        }
+      }
+
+      // Enemies AI with Clear Red Wind-up Telegraph!
+      enemies.forEach(e => {
+        if (e.dead) {
+          if (e.fly) {
+            e.mesh.root.position.x += e.fly.vx * dt;
+            e.mesh.root.position.y += e.fly.vy * dt;
+            e.mesh.root.position.z += e.fly.vz * dt;
+            e.mesh.root.rotation.z -= 11 * dt;
+            e.fly.vy -= 15 * dt;
+            if (e.mesh.root.position.y < 0) { e.mesh.root.position.y = 0; e.fly = null; }
+          }
+          return;
+        }
+
+        // Face player
+        const dx = playerCat.root.position.x - e.mesh.root.position.x;
+        const dz = playerCat.root.position.z - e.mesh.root.position.z;
+        const dist = Math.hypot(dx, dz) || 0.01;
+        e.mesh.root.rotation.y = Math.atan2(dx, dz);
+        e.mesh.tailPivot.rotation.x = -0.35 + (e.morale / 100) * 1.9 + Math.sin(elapsed * 6 + 1) * 0.08;
+        if (e.lunge > 0) e.lunge -= dt;
+
+        if (!combat.active || combat.grappleActive) return;
+
+        if (e.state === 'stun') {
+          e.stateTimer -= dt;
+          e.mesh.ringMat.color.setHex(0x38bdf8); e.mesh.ringMat.opacity = 0.6;
+          e.mesh.headGroup.rotation.z = Math.sin(elapsed * 22) * 0.28;
+          if (e.stateTimer <= 0) { e.state = 'idle'; e.mesh.headGroup.rotation.z = 0; e.stateTimer = 0.6; updateAllUI(); }
+        } else if (e.state === 'windup') {
+          // RED TELEGRAPH RING — Perfect time to press Hiss (Parry) or Dodge!
+          e.stateTimer -= dt;
+          e.mesh.ringMat.color.setHex(0xef4444);
+          e.mesh.ringMat.opacity = 0.55 + Math.sin(elapsed * 32) * 0.35;
+          e.mesh.torsoGroup.position.y = 0.72; // crouch before strike
+          if (e.stateTimer <= 0) {
+            e.state = 'idle';
+            e.stateTimer = Math.max(0.65, 1.35 / e.cfg.aggro) + Math.random() * 0.35;
+            e.lunge = 0.22;
+            e.mesh.torsoGroup.position.y = 0.96;
+            e.mesh.ringMat.opacity = 0;
+            if (dist < 2.85) {
+              const heavy = e.morale >= 50;
+              const dmg = heavy ? 19 : 11;
+              if (heavy) e.morale = Math.max(0, e.morale - 45);
+              sfx.slap(heavy ? 3 : 1);
+              damagePlayer(dmg, e);
+            } else {
+              sfx.slap(1);
+            }
+          }
+        } else {
+          // Approach or build morale
+          e.mesh.ringMat.opacity = e.morale >= 75 ? 0.55 : 0;
+          if (e.morale >= 75) e.mesh.ringMat.color.setHex(0xfacc15);
+          e.mesh.torsoGroup.position.y = 0.88 + (e.lunge > 0 ? 0.14 : 0);
+
+          if (dist > 2.25) {
+            e.mesh.root.position.x += (dx / dist) * e.cfg.speed * dt;
+            e.mesh.root.position.z += (dz / dist) * e.cfg.speed * dt;
+          }
+          e.stateTimer -= dt;
+          if (e.stateTimer <= 0) {
+            if (dist < 2.75 && Math.random() < 0.72) {
+              // Start telegraphed attack!
+              e.state = 'windup';
+              e.stateTimer = e.cfg.windup;
+              spawnBubble(e.mesh.root.position.clone().add(new THREE.Vector3(0, 1.35, 0)), '⚠️ 准备出爪！快哈气弹反！', '#ef4444', '#ffffff');
+            } else {
+              e.morale = Math.min(100, e.morale + 25 * e.cfg.aggro);
+              sfx.laowu();
+              spawnBubble(e.mesh.root.position.clone().add(new THREE.Vector3(0, 1.3, 0)), '老吴~~~', '#fed7aa', '#7c2d12');
+              e.stateTimer = 0.95 + Math.random() * 0.4;
+              updateAllUI();
+            }
+          }
+        }
+      });
+
+      // Grapple tick
+      if (combat.grappleActive) {
+        combat.grappleVal = Math.max(0, combat.grappleVal - 20 * dt);
+        combat.grappleTimer -= dt;
+        document.getElementById('grapple-bar').style.width = combat.grappleVal + '%';
+        playerCat.root.position.y = Math.abs(Math.sin(elapsed * 24)) * 0.32;
+        if (combat.grappleEnemy) combat.grappleEnemy.mesh.root.position.y = Math.abs(Math.cos(elapsed * 24)) * 0.32;
+        if (combat.grappleVal <= 0 || combat.grappleTimer <= 0) {
+          playerCat.root.position.y = 0;
+          if (combat.grappleEnemy) combat.grappleEnemy.mesh.root.position.y = 0;
+          resolveGrapple(combat.grappleVal >= 50);
+        }
+      }
+
+      // Particles & Shockwaves
+      for (let i = particles.length - 1; i >= 0; i--) {
+        const pt = particles[i];
+        pt.life -= dt;
+        pt.mesh.position.x += pt.vx * dt;
+        pt.mesh.position.y += pt.vy * dt;
+        pt.mesh.position.z += pt.vz * dt;
+        pt.vy -= 12 * dt;
+        if (pt.life <= 0) { scene.remove(pt.mesh); particles.splice(i, 1); }
+      }
+      for (let i = shockwaves.length - 1; i >= 0; i--) {
+        const sw = shockwaves[i];
+        sw.life -= dt;
+        const p = 1 - sw.life / sw.maxLife;
+        sw.mesh.scale.setScalar(1 + p * 4.5);
+        sw.mat.opacity = 0.85 * (1 - p);
+        if (sw.life <= 0) { scene.remove(sw.mesh); shockwaves.splice(i, 1); }
+      }
+
+      // Dynamic camera follow + screen shake
+      if (camera && playerCat) {
+        const tgt = getNearestAliveEnemy();
+        const midX = tgt ? (playerCat.root.position.x + tgt.mesh.root.position.x) * 0.35 : playerCat.root.position.x * 0.4;
+        let sx = 0, sy = 0;
+        if (shakeTime > 0) {
+          shakeTime -= dt;
+          sx = (Math.random() - 0.5) * shakeIntensity;
+          sy = (Math.random() - 0.5) * shakeIntensity;
+        }
+        camera.position.lerp(new THREE.Vector3(midX + sx, 5.0 + sy, 8.6), 0.1);
+        camera.lookAt(midX * 0.6, 0.75, -0.3);
+      }
+
+      renderer.render(scene, camera);
+    }
+
+    // ==================== BOOTSTRAP ====================
+    window.onload = function() {
+      loadState();
+      try { initThree(); } catch (e) { showToast('3D初始化受限'); }
+      bindEvents();
+      if (renderer && scene && camera) {
+        startMatch();
+        animate();
+      }
+    };
+  })();
+  </script>
+</body>
+</html>

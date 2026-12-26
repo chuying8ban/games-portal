@@ -1,0 +1,190 @@
+{% extends "base.html" %}
+{% block title %}审核后台 · CC 游戏厅{% endblock %}
+{% block content %}
+<h1>管理后台</h1>
+<p class="sub">待审核 {{ pending|length }} · 已上架 {{ approved|length }} · 待处理许愿 {{ wishes|length }}</p>
+
+<div class="stats">
+  <div class="stat"><b>{{ stats.users }}</b><span>注册用户</span></div>
+  <div class="stat"><b>{{ stats.new7 }}</b><span>近 7 天新增</span></div>
+  <div class="stat"><b>{{ stats.games }}</b><span>已上架游戏</span></div>
+  <div class="stat"><b>{{ stats.pending }}</b><span>待审核投稿</span></div>
+  <div class="stat"><b>{{ stats.comments }}</b><span>评论</span></div>
+  <div class="stat"><b>{{ stats.ratings }}</b><span>评分</span></div>
+  <div class="stat"><b>{{ stats.wishes }}</b><span>待处理许愿</span></div>
+  <div class="stat"><b>{{ stats.plays }}</b><span>累计游玩</span></div>
+</div>
+{% if not admin_fresh %}
+<div class="flash" style="margin-top:12px">为安全起见，管理员敏感操作需要重新验证密码：<a href="/login?reauth=1">点这里重新登录</a>（页面仍可查看）</div>
+{% endif %}
+<p class="hint" style="margin-top:10px">快捷跳转：<a href="#pending">待审核</a> · <a href="#wishes">许愿墙</a> · <a href="#comments">评论</a> · <a href="#games">已上架</a> · <a href="#users">用户</a></p>
+
+<h2 class="sec" id="pending">待审核游戏 <em>{{ pending|length }}</em></h2>
+{% if pending %}
+<div class="panel" style="padding:4px 14px">
+<table class="tbl">
+  <thead><tr><th>游戏</th><th>作者</th><th>文件</th><th>操作</th></tr></thead>
+  <tbody>
+  {% for g in pending %}
+  <tr>
+    <td data-label="游戏"><b>{{ g.title }}</b> <span class="badge2 pending">待审核</span>
+      <div class="hint">{{ g.tagline }} · {{ g.description[:120] }}</div>
+      <div class="hint">提交于 {{ g.created_at|dt }}</div>
+    </td>
+    <td data-label="作者">{{ g.author_name }}</td>
+    <td data-label="文件"><a class="btn ghost sm" href="{{ g.url }}" target="_blank" rel="noopener">试玩 ↗</a></td>
+    <td data-label="操作">
+      <div class="act">
+        <form method="post" action="/admin/game/{{ g.id }}/approve"><button class="btn sm" type="submit">通过</button></form>
+        <form method="post" action="/admin/game/{{ g.id }}/reject" style="display:flex;gap:6px">
+          <input name="reason" placeholder="拒绝原因">
+          <button class="btn red sm" type="submit">拒绝</button>
+        </form>
+        <form method="post" action="/admin/game/{{ g.id }}/delete" onsubmit="return confirm('删除这个游戏？')"><button class="btn ghost sm" type="submit">删除</button></form>
+      </div>
+    </td>
+  </tr>
+  {% endfor %}
+  </tbody>
+</table>
+</div>
+{% else %}
+<div class="panel"><p class="empty">没有待审核的投稿。</p></div>
+{% endif %}
+
+<h2 class="sec" id="wishes">许愿墙 <em>{{ wishes|length }} 条待处理</em></h2>
+{% if wishes %}
+<div class="panel" style="padding:4px 14px">
+<table class="tbl">
+  <thead><tr><th>愿望</th><th>许愿人</th><th>想要</th><th>操作</th></tr></thead>
+  <tbody>
+  {% for w in wishes %}
+  <tr>
+    <td data-label="愿望"><b>{{ w.title }}</b>{% if w.note %}<div class="hint">{{ w.note }}</div>{% endif %}<div class="hint">{{ w.created_at|dt }}</div></td>
+    <td data-label="许愿人">{{ w.nickname }}</td>
+    <td data-label="想要">{{ w.likes }}</td>
+    <td data-label="操作"><div class="act">
+      <form method="post" action="/admin/wish/{{ w.id }}/done"><button class="btn sm" type="submit">已实现</button></form>
+      <form method="post" action="/admin/wish/{{ w.id }}/delete" onsubmit="return confirm('删除这条许愿？')"><button class="btn ghost sm" type="submit">删除</button></form>
+    </div></td>
+  </tr>
+  {% endfor %}
+  </tbody>
+</table>
+</div>
+{% else %}
+<div class="panel"><p class="empty">没有待处理的许愿。</p></div>
+{% endif %}
+
+{% if wishes_done %}
+<details style="margin-top:12px">
+  <summary class="hint" style="cursor:pointer">已实现的许愿（{{ wishes_done|length }}）</summary>
+  <div class="panel" style="margin-top:8px">
+    {% for w in wishes_done %}
+    <div class="wish"><div class="w-body"><div class="w-t">✅ {{ w.title }}</div><div class="w-m">{{ w.nickname }} · {{ w.created_at|dt }}</div></div>
+      <form method="post" action="/admin/wish/{{ w.id }}/open"><button class="btn ghost sm" type="submit">重新打开</button></form>
+    </div>
+    {% endfor %}
+  </div>
+</details>
+{% endif %}
+
+<h2 class="sec" id="games">已上架 <em>{{ approved|length }}</em></h2>
+<div class="panel" style="padding:4px 14px">
+<table class="tbl">
+  <thead><tr><th>游戏</th><th>作者</th><th>数据</th><th>操作</th></tr></thead>
+  <tbody>
+  {% for g in approved %}
+  <tr>
+    <td data-label="游戏"><b>{{ g.title }}</b> <a href="/g/{{ g.slug }}" class="hint">/g/{{ g.slug }}</a></td>
+    <td data-label="作者">{{ g.author_name }}</td>
+    <td data-label="数据" class="hint">{{ g.plays }} 次玩 · ★ {{ '%.1f'|format(g.avg_score or 0) if g.rating_count else '—' }} ({{ g.rating_count }}) · {{ g.comment_count }} 评</td>
+    <td data-label=""><form method="post" action="/admin/game/{{ g.id }}/delete" onsubmit="return confirm('删除这个游戏？')"><button class="btn ghost sm" type="submit">删除</button></form></td>
+  </tr>
+  {% endfor %}
+  </tbody>
+</table>
+</div>
+
+{% if rejected %}
+<h2 class="sec">已拒绝 <em>{{ rejected|length }}</em></h2>
+<div class="panel" style="padding:4px 14px">
+<table class="tbl">
+  <tbody>
+  {% for g in rejected %}
+  <tr>
+    <td data-label="游戏"><b>{{ g.title }}</b> <span class="hint">{{ g.reject_reason }}</span></td>
+    <td data-label="作者">{{ g.author_name }}</td>
+    <td data-label=""><form method="post" action="/admin/game/{{ g.id }}/approve"><button class="btn ghost sm" type="submit">改判通过</button></form></td>
+  </tr>
+  {% endfor %}
+  </tbody>
+</table>
+</div>
+{% endif %}
+
+<h2 class="sec" id="comments">评论管理 <em>最近 {{ comments|length }} 条</em></h2>
+{% if comments %}
+<div class="panel" style="padding:4px 14px">
+<table class="tbl">
+  <thead><tr><th>评论</th><th>用户</th><th>游戏</th><th>操作</th></tr></thead>
+  <tbody>
+  {% for cm in comments %}
+  <tr>
+    <td data-label="评论" style="max-width:420px">{{ cm.content }}<div class="hint">{{ cm.created_at|dt }}</div></td>
+    <td data-label="用户">{{ cm.user_name }}</td>
+    <td data-label="游戏"><a class="hint" href="/g/{{ cm.game_slug }}">{{ cm.game_title }}</a></td>
+    <td data-label="操作"><form method="post" action="/admin/comment/{{ cm.id }}/delete" onsubmit="return confirm('删除这条评论？')"><button class="btn ghost sm" type="submit">删除</button></form></td>
+  </tr>
+  {% endfor %}
+  </tbody>
+</table>
+</div>
+{% else %}
+<div class="panel"><p class="empty">还没有评论。</p></div>
+{% endif %}
+
+<h2 class="sec" id="users">用户 <em>{{ users|length }} 人</em></h2>
+<div class="panel" style="padding:4px 14px">
+<table class="tbl">
+  <thead><tr><th>昵称</th><th>邮箱</th><th>身份</th><th>注册时间</th><th>操作</th></tr></thead>
+  <tbody>
+  {% for us in users %}
+  <tr>
+    <td data-label="昵称"><b>{{ us.name }}</b> <span class="hint">#{{ us.id }}</span></td>
+    <td data-label="邮箱">{{ us.email }}</td>
+    <td data-label="身份">{% if us.is_admin %}<span class="badge2 pending">管理员</span>{% else %}<span class="hint">普通用户</span>{% endif %}</td>
+    <td data-label="注册时间" class="hint">{{ us.created_at|dt }}</td>
+    <td data-label="操作">
+      {% if us.id != user.id %}
+      <form method="post" action="/admin/user/{{ us.id }}/{{ 'revoke' if us.is_admin else 'grant' }}"><button class="btn ghost sm" type="submit">{{ '取消管理员' if us.is_admin else '设为管理员' }}</button></form>
+      {% else %}<span class="hint">当前账号</span>{% endif %}
+    </td>
+  </tr>
+  {% endfor %}
+  </tbody>
+</table>
+</div>
+
+<h2 class="sec" id="logs">操作日志 <em>最近 {{ logs|length }} 条</em></h2>
+{% if logs %}
+<div class="panel" style="padding:4px 14px">
+<table class="tbl">
+  <thead><tr><th>时间</th><th>操作人</th><th>动作</th><th>对象</th><th>IP</th></tr></thead>
+  <tbody>
+  {% for lg in logs %}
+  <tr>
+    <td data-label="时间" class="hint">{{ lg.ts|dt }}</td>
+    <td data-label="操作人">{{ lg.admin_name }}</td>
+    <td data-label="动作">{{ lg.action }}</td>
+    <td data-label="对象" class="hint">{{ lg.detail }}</td>
+    <td data-label="IP" class="hint">{{ lg.ip }}</td>
+  </tr>
+  {% endfor %}
+  </tbody>
+</table>
+</div>
+{% else %}
+<div class="panel"><p class="empty">还没有操作记录。</p></div>
+{% endif %}
+{% endblock %}

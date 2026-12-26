@@ -1,0 +1,44 @@
+{% extends "base.html" %}
+{% block title %}投稿 / 许愿 · CC 游戏厅{% endblock %}
+{% block content %}
+<div class="panel narrow" style="max-width:560px;margin-top:6px">
+  <div class="tabs">
+    <a href="/submit?tab=upload" class="{% if tab != 'wish' %}on{% endif %}">上传我的游戏</a>
+    <a href="/submit?tab=wish" class="{% if tab == 'wish' %}on{% endif %}">许愿想玩的游戏</a>
+  </div>
+
+  {% if tab == 'wish' %}
+  <h1 style="font-size:20px;margin-bottom:4px">想玩什么游戏？</h1>
+  <p class="sub" style="margin-bottom:16px">不用登录也能许愿。写得越具体，越容易被做出来。</p>
+  <form method="post" action="/wish">
+    <div class="field"><label>游戏名 / 玩法（一句话）</label><input name="title" maxlength="60" required placeholder="比如：能联机的坦克大战"></div>
+    <div class="field"><label>想玩成什么样（可选）</label><textarea name="note" maxlength="300" placeholder="玩法、画面风格、参考的抖音小游戏…"></textarea></div>
+    {% if not user %}
+    <div class="field"><label>昵称（可选，不填就叫「游客」）</label><input name="nickname" maxlength="16" placeholder="游客"></div>
+    {% endif %}
+    <button class="btn btn-block" type="submit">提交许愿</button>
+  </form>
+  <p class="hint" style="margin-top:14px;text-align:center">已经许过的愿望在 <a href="/wishes">许愿墙</a>，可以给别人的愿望点「想要」</p>
+
+  {% else %}
+  <h1 style="font-size:20px;margin-bottom:4px">投稿一个小游戏</h1>
+  <p class="sub" style="margin-bottom:16px">上传单个 HTML 文件（可内嵌 CSS/JS），管理员审核通过后上架</p>
+  {% if need_login %}
+  <div class="panel" style="margin-top:0;text-align:center">
+    <p class="hint" style="margin-bottom:12px">投稿需要登录（邮箱注册 30 秒搞定）</p>
+    <a class="btn" href="/login">去登录</a>
+    <a class="btn ghost" href="/register" style="margin-left:8px">注册</a>
+  </div>
+  {% else %}
+  <form method="post" action="/submit" enctype="multipart/form-data">
+    <div class="field"><label>游戏名</label><input name="title" maxlength="40" required placeholder="比如：打砖块"></div>
+    <div class="field"><label>类型标签</label><input name="tagline" maxlength="30" placeholder="比如：休闲 · 弹球"></div>
+    <div class="field"><label>介绍</label><textarea name="description" maxlength="500" placeholder="怎么玩、有什么特色"></textarea></div>
+    <div class="field"><label>游戏文件（.html，≤8MB）</label><input name="file" type="file" accept=".html,.htm,text/html" required></div>
+    <div class="field"><label>封面图（可选，≤3MB）</label><input name="cover" type="file" accept="image/*"><span class="tip">不上传就用默认字母封面</span></div>
+    <button class="btn btn-block" type="submit">提交审核</button>
+  </form>
+  {% endif %}
+  {% endif %}
+</div>
+{% endblock %}

@@ -1,0 +1,42 @@
+{% extends "base.html" %}
+{% block title %}我的 · CC 游戏厅{% endblock %}
+{% block content %}
+<div class="panel" style="display:flex;align-items:center;gap:14px;flex-wrap:wrap;margin-top:0">
+  <div style="width:50px;height:50px;flex:0 0 50px;border-radius:50%;display:grid;place-items:center;font-size:19px;font-weight:700;color:#fff;background:linear-gradient(140deg,#5b6cff,#3cc8ff)">{{ user.name[:1] }}</div>
+  <div style="min-width:0;flex:1 1 150px">
+    <h1 style="font-size:20px;margin:0 0 2px">{{ user.name }}</h1>
+    <div class="sub" style="font-size:13px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis">{{ user.email }} · ID {{ user.id }}</div>
+    {% if user.is_admin %}<a href="/admin" class="badge2 pending" style="margin-top:5px;text-decoration:none;display:inline-block">管理员 · 进审核后台</a>{% endif %}
+  </div>
+  <a class="btn ghost sm" href="/me/password">修改密码</a>
+  <a class="btn ghost sm" href="/logout">退出</a>
+</div>
+
+<h2 class="sec">我投稿的游戏 <em>{{ mine|length }}</em></h2>
+{% if mine %}
+<div class="panel" style="padding:4px 14px">
+<table class="tbl">
+  <thead><tr><th>游戏</th><th>状态</th><th>评分</th><th></th></tr></thead>
+  <tbody>
+  {% for g in mine %}
+  <tr>
+    <td data-label="游戏"><b>{{ g.title }}</b><div class="hint">{{ g.tagline }}</div></td>
+    <td data-label="状态">
+      {% if g.status == 'approved' %}<span class="badge2 approved">已上架</span>
+      {% elif g.status == 'pending' %}<span class="badge2 pending">审核中</span>
+      {% else %}<span class="badge2 rejected">已拒绝</span>{% if g.reject_reason %}<div class="hint">{{ g.reject_reason }}</div>{% endif %}{% endif %}
+    </td>
+    <td data-label="评分">{% if g.rating_count %}★ {{ '%.1f'|format(g.avg_score or 0) }} ({{ g.rating_count }}){% else %}—{% endif %}</td>
+    <td data-label="">{% if g.status == 'approved' %}<a class="btn ghost sm" href="/g/{{ g.slug }}">查看</a>{% endif %}</td>
+  </tr>
+  {% endfor %}
+  </tbody>
+</table>
+</div>
+{% else %}
+<div class="panel">
+  <p class="hint" style="margin-bottom:12px">你还没投稿过游戏。</p>
+  <a class="btn" href="/submit">投稿一个</a>
+</div>
+{% endif %}
+{% endblock %}

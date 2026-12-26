@@ -1,0 +1,18 @@
+{% extends "base.html" %}
+{% block title %}重置密码 · CC 游戏厅{% endblock %}
+{% block content %}
+<div class="auth-wrap">
+  <div class="panel narrow">
+    <h1>重置密码</h1>
+    <p class="sub" style="margin-bottom:18px">输入邮箱里收到的 6 位验证码，并设置新密码</p>
+    <form method="post" action="/reset" novalidate>
+      <div class="field"><label>邮箱</label><input name="email" type="email" required autocomplete="email" inputmode="email" value="{{ email }}" placeholder="you@example.com"></div>
+      <div class="field"><label>验证码</label><input name="code" type="text" required inputmode="numeric" autocomplete="one-time-code" maxlength="6" placeholder="6 位数字"><span class="tip">邮件里 10 分钟内有效</span></div>
+      <div class="field"><label>新密码</label><input name="password" type="password" required autocomplete="new-password" placeholder="至少 8 位"><span class="tip">至少 8 位</span></div>
+      <div class="field"><label>确认新密码</label><input name="password2" type="password" required autocomplete="new-password" placeholder="再输一遍"></div>
+      <button class="btn btn-block" type="submit">重置密码</button>
+    </form>
+    <p class="auth-alt">没收到？<a href="/forgot">重新发送验证码</a> · <a href="/login">去登录</a></p>
+  </div>
+</div>
+{% endblock %}

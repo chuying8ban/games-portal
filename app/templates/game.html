@@ -1,0 +1,126 @@
+{% extends "base.html" %}
+{% block title %}{{ g.title }} · CC 游戏厅{% endblock %}
+{% block content %}
+<a class="back" href="/">← 全部游戏</a>
+
+<div class="g-hero">
+  {% if g.cover %}<img src="/media/{{ g.cover }}?v=3" alt="{{ g.title }}">{% else %}<div class="cover ph" style="aspect-ratio:16/9">{{ g.title[:1] }}</div>{% endif %}
+  <div class="veil"></div>
+  <div class="txt">
+    <h1 class="g-title">{{ g.title }}</h1>
+    <div class="g-meta">
+      <span>{{ g.tagline or '小游戏' }}</span>
+      <span>· {{ g.author_name }}</span>
+      <span>· {{ g.plays }} 次玩过</span>
+    </div>
+  </div>
+</div>
+
+<div class="g-actions">
+  <a class="btn big" href="/play/{{ g.slug }}">▶ 开始玩</a>
+  <span class="playways">{% if user %}无需安装 · 进度自动云同步{% else %}无需安装 · 登录后进度可云同步{% endif %}</span>
+</div>
+<p class="g-desc">{{ g.description }}</p>
+
+<section class="panel">
+  <h3>评分</h3>
+  <div class="rate-box">
+    <div class="rate-meta">
+      <div class="rate-big{% if not rating_shown %} none{% endif %}" id="avgScore">{% if rating_shown %}{{ avg }}{% else %}评分人数不足{% endif %}</div>
+      <div class="hint" id="rateCount">{% if rating_shown %}{{ cnt }} 人评过{% elif cnt %}已有 {{ cnt }} 人评分，满 {{ rating_min }} 人后展示平均分{% else %}还没有人评分，满 {{ rating_min }} 人后展示平均分{% endif %}</div>
+    </div>
+    <div class="rate-stars" id="stars" data-game="{{ g.id }}">
+      {% for i in range(1,6) %}<button type="button" data-v="{{ i }}" class="{% if my_rating and i <= my_rating %}on{% endif %}" aria-label="{{ i }} 分">★</button>{% endfor %}
+    </div>
+  </div>
+  <div class="hint" id="rateHint" style="margin-top:8px">{% if user %}点星星打分，可以随时改{% else %}<a href="/login">登录</a> 后打分{% endif %}</div>
+</section>
+
+<section class="panel">
+  <h3>评论 <span style="color:var(--muted);font-weight:500" id="cmCount">{{ comments|length }}</span></h3>
+  {% if user %}
+  <div class="cm-form">
+    <textarea id="cmInput" maxlength="500" placeholder="说说这游戏怎么样…"></textarea>
+    <div class="row"><button class="btn sm" id="cmSend" data-game="{{ g.id }}">发表</button><span class="hint" id="cmMsg"></span></div>
+  </div>
+  {% else %}
+  <p class="hint" style="margin:0 0 10px"><a href="/login">登录</a> 后可以评论</p>
+  {% endif %}
+  <div class="cm-list" id="cmList">
+    {% for c in comments %}
+    <div class="cm" data-id="{{ c.id }}">
+      <div class="av">{{ c.user_name[:1] }}</div>
+      <div class="body">
+        <div class="who">{{ c.user_name }}{% if c.user_admin %} <span class="badge2 pending">管理员</span>{% endif %}<span class="when">{{ c.created_at|dt }}</span>
+          {% if user and (user.id == c.user_id or user.is_admin) %}<button class="del" onclick="delComment({{ c.id }})">删除</button>{% endif %}
+        </div>
+        <div class="txt">{{ c.content }}</div>
+      </div>
+    </div>
+    {% else %}
+    <p class="empty" id="cmEmpty">还没有评论，来抢个沙发。</p>
+    {% endfor %}
+  </div>
+</section>
+{% endblock %}
+
+{% block scripts %}
+<script>
+const GID = {{ g.id }};
+const loggedIn = {{ 'true' if user else 'false' }};
+document.querySelectorAll('#stars button').forEach(btn => {
+  btn.addEventListener('click', async () => {
+    if (!loggedIn) { location.href = '/login'; return; }
+    const v = parseInt(btn.dataset.v, 10);
+    const r = await fetch('/api/rate', {method:'POST', headers:{'Content-Type':'application/json'}, body:JSON.stringify({game_id: GID, score: v})});
+    const d = await r.json();
+    if (!d.ok) { alert('打分失败：' + (d.error||'')); return; }
+    document.querySelectorAll('#stars button').forEach(b => b.classList.toggle('on', parseInt(b.dataset.v,10) <= v));
+    const sc = document.getElementById('avgScore');
+    const rc = document.getElementById('rateCount');
+    if (d.shown){
+      sc.textContent = d.avg; sc.classList.remove('none');
+      rc.textContent = d.count + ' 人评过';
+    } else {
+      sc.textContent = '评分人数不足'; sc.classList.add('none');
+      rc.textContent = '已有 ' + d.count + ' 人评分，满 ' + (d.min || 10) + ' 人后展示平均分';
+    }
+    document.getElementById('rateHint').textContent = '你打了 ' + v + ' 分';
+  });
+});
+const sendBtn = document.getElementById('cmSend');
+if (sendBtn) {
+  sendBtn.addEventListener('click', async () => {
+    const ta = document.getElementById('cmInput');
+    const content = ta.value.trim();
+    if (!content) return;
+    sendBtn.disabled = true;
+    const r = await fetch('/api/comment', {method:'POST', headers:{'Content-Type':'application/json'}, body:JSON.stringify({game_id: GID, content})});
+    const d = await r.json();
+    sendBtn.disabled = false;
+    if (!d.ok) { document.getElementById('cmMsg').textContent = '发送失败：' + (d.error||''); return; }
+    ta.value = '';
+    document.getElementById('cmMsg').textContent = '已发表';
+    const empty = document.getElementById('cmEmpty'); if (empty) empty.remove();
+    const div = document.createElement('div');
+    div.className = 'cm'; div.dataset.id = d.id;
+    div.innerHTML = '<div class="av"></div><div class="body"><div class="who"><span class="nm"></span><span class="when">刚刚</span><button class="del" onclick="delComment(' + d.id + ')">删除</button></div><div class="txt"></div></div>';
+    div.querySelector('.av').textContent = d.user_name.slice(0,1);
+    div.querySelector('.nm').textContent = d.user_name;
+    div.querySelector('.txt').textContent = d.content;
+    document.getElementById('cmList').prepend(div);
+    const c = document.getElementById('cmCount'); c.textContent = parseInt(c.textContent,10) + 1;
+  });
+}
+async function delComment(id) {
+  if (!confirm('删除这条评论？')) return;
+  const r = await fetch('/api/comment/' + id + '/delete', {method:'POST'});
+  const d = await r.json();
+  if (d.ok) {
+    const el = document.querySelector('.cm[data-id="' + id + '"]');
+    if (el) el.remove();
+    const c = document.getElementById('cmCount'); c.textContent = Math.max(0, parseInt(c.textContent,10) - 1);
+  }
+}
+</script>
+{% endblock %}

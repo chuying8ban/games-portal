@@ -1,0 +1,65 @@
+{% extends "base.html" %}
+{% block title %}CC 游戏厅 · 打开就玩的小游戏{% endblock %}
+{% block content %}
+<form class="searchbar" method="get" action="/">
+  <div class="search">
+    <svg viewBox="0 0 24 24"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg>
+    <input name="q" value="{{ q }}" placeholder="搜索游戏 / 类型" enterkeyhint="search">
+  </div>
+</form>
+
+<h2 class="sec">
+  {% if q %}搜索结果{% else %}全部游戏{% endif %} <em>{{ rest|length }} 款</em>
+</h2>
+
+{% if rest %}
+<div class="grid">
+  {% for g in rest %}
+  <a class="card" href="/g/{{ g.slug }}">
+    <div class="cover-wrap">
+      <span class="badge">{{ g.tagline or '小游戏' }}</span>
+      {% if g.cover %}<img class="cover" src="/media/{{ g.cover }}?v=3" alt="{{ g.title }}" loading="lazy">{% else %}<div class="cover ph">{{ g.title[:1] }}</div>{% endif %}
+    </div>
+    <div class="card-body">
+      <h3>{{ g.title }}</h3>
+      <div class="meta-row">
+        <span class="stars{% if not g.rating_shown %} none{% endif %}">{% if g.rating_shown %}★ {{ g.avg_score }}{% else %}暂无评分{% endif %}</span>
+        <span>{{ g.author_name if g.author_id else '官方' }}{% if g.plays %} · {{ g.plays }} 次{% endif %}</span>
+      </div>
+    </div>
+  </a>
+  {% endfor %}
+</div>
+{% else %}
+<p class="empty">没搜到匹配的游戏，换个词试试。</p>
+{% endif %}
+
+{% if wishes and not q %}
+<h2 class="sec">大家在许愿 <a href="/wishes">全部 {{ wish_count }} 条 →</a></h2>
+<div class="panel" style="padding-top:4px;padding-bottom:6px">
+  {% for w in wishes %}
+  <div class="wish" style="padding:10px 0">
+    <div class="w-body">
+      <div class="w-t">{{ w.title }}</div>
+      {% if w.note %}<div class="w-n">{{ w.note[:70] }}</div>{% endif %}
+      <div class="w-m">{{ w.nickname }} · {{ w.created_at|dt }}</div>
+    </div>
+    <button class="like-btn{% if w.id in (request.session.get('liked_wishes') or []) %} liked{% endif %}" onclick="likeWish(this, {{ w.id }})"><b>{{ w.likes }}</b>想要</button>
+  </div>
+  {% endfor %}
+</div>
+{% endif %}
+{% endblock %}
+
+{% block scripts %}
+<script>
+async function likeWish(btn, id) {
+  const r = await fetch('/api/wish/' + id + '/like', {method:'POST'});
+  const d = await r.json();
+  if (d.ok) {
+    btn.classList.add('liked');
+    btn.querySelector('b').textContent = d.likes !== undefined ? d.likes : (parseInt(btn.querySelector('b').textContent,10) + 1);
+  }
+}
+</script>
+{% endblock %}

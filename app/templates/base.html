@@ -1,0 +1,202 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>{% block title %}CC 游戏厅{% endblock %}</title>
+<meta name="theme-color" content="#0a0b0e" media="(prefers-color-scheme: dark)">
+<meta name="theme-color" content="#f5f6fa" media="(prefers-color-scheme: light)">
+<meta name="description" content="CC 游戏厅 —— 在线小游戏社区：打开即玩、打分评论、投稿自己的作品、许愿想玩的游戏。">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<script>
+/* 主题：默认跟随系统；localStorage 里存 auto / light / dark */
+(function(){
+  try{
+    var t = localStorage.getItem('gp-theme') || 'auto';
+    if (t === 'light' || t === 'dark') document.documentElement.setAttribute('data-theme', t);
+  }catch(e){}
+})();
+</script>
+<link rel="icon" type="image/svg+xml" href="/static/favicon.svg?v=1">
+<link rel="stylesheet" href="/static/style.css?v=5">
+</head>
+<body class="{% set ep = request.url.path if request else '' %}{% if ep.startswith('/play/') %}immersive{% endif %}">
+{% set authpage = ep in ['/login', '/register', '/verify', '/forgot', '/reset'] %}
+<header class="topbar">
+  <div class="topbar-in">
+    <a class="brand" href="/">
+      <span class="mark"><svg viewBox="0 0 24 24"><path d="M6.5 8h11a4 4 0 0 1 4 4.8l-.5 2.6a2.2 2.2 0 0 1-3.9.9L16 15H8l-1.1 1.3a2.2 2.2 0 0 1-3.9-.9L2.5 12.8A4 4 0 0 1 6.5 8Z"/><path d="M7.5 11.5h2M8.5 10.5v2"/><circle cx="15.5" cy="11.5" r=".6"/><circle cx="17.5" cy="13" r=".6"/></svg></span>
+      游戏厅 <span>CC</span>
+    </a>
+    <nav class="nav">
+      <a href="/" class="desk-only {% if ep == '/' %}active{% endif %}">游戏</a>
+      <a href="/wishes" class="desk-only {% if ep == '/wishes' %}active{% endif %}">许愿墙</a>
+      <a href="/submit" class="desk-only {% if ep == '/submit' %}active{% endif %}">投稿</a>
+      {% if user %}
+        {% if user.is_admin %}<a href="/admin" class="desk-only {% if ep == '/admin' %}active{% endif %}">审核</a>{% endif %}
+        <a href="/me" class="desk-only {% if ep == '/me' %}active{% endif %}">{{ user.name }}</a>
+        <a href="/logout" class="desk-only" style="color:var(--muted)">退出</a>
+      {% elif not authpage %}
+        <a href="/login" class="desk-only">登录</a>
+        <a href="/register" class="primary desk-only">注册</a>
+      {% endif %}
+      {% if not authpage %}
+        {% if user %}
+          <a class="avatar mob-only" href="/me" title="{{ user.name }}">{{ user.name[:1] }}</a>
+        {% else %}
+          <a class="mob-only" href="/login" style="padding:7px 12px;font-size:13px;border:1px solid var(--line2);border-radius:10px;text-decoration:none;color:var(--text)">登录</a>
+        {% endif %}
+      {% endif %}
+      <button class="theme-btn" id="themeBtn" type="button" aria-label="切换主题" title="主题：跟随系统"></button>
+    </nav>
+  </div>
+</header>
+
+<main class="wrap">
+  {% if flash %}<div class="flash">{{ flash }}</div>{% endif %}
+  {% block content %}{% endblock %}
+</main>
+
+<footer class="foot">
+  <div>
+    <a href="/terms">用户协议</a>·<a href="/privacy">隐私政策</a>·<a href="/about">关于</a>
+  </div>
+  <span class="beian">© 2026 CC 游戏厅 · 皖ICP备2026035034号-1</span>
+</footer>
+
+{% if not authpage %}
+<nav class="tabbar" aria-label="底部导航">
+  <a href="/" class="{% if ep == '/' or ep.startswith('/g/') or ep.startswith('/play/') %}on{% endif %}">
+    <svg viewBox="0 0 24 24"><path d="M6.5 8h11a4 4 0 0 1 4 4.8l-.5 2.6a2.2 2.2 0 0 1-3.9.9L16 15H8l-1.1 1.3a2.2 2.2 0 0 1-3.9-.9L2.5 12.8A4 4 0 0 1 6.5 8Z"/><path d="M7.5 11.5h2M8.5 10.5v2"/></svg>
+    游戏
+  </a>
+  <a href="/wishes" class="{% if ep == '/wishes' %}on{% endif %}">
+    <svg viewBox="0 0 24 24"><path d="M12 3.5 14.6 9l6 .8-4.4 4.2 1.1 5.9L12 17.1 6.7 19.9l1.1-5.9L3.4 9.8l6-.8Z"/></svg>
+    许愿
+  </a>
+  <a href="/submit" class="{% if ep == '/submit' %}on{% endif %}">
+    <svg viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></svg>
+    投稿
+  </a>
+  {% if user %}
+  <a href="/me" class="{% if ep == '/me' or ep == '/admin' %}on{% endif %}">
+    <svg viewBox="0 0 24 24"><circle cx="12" cy="8" r="3.6"/><path d="M4.5 20c1.4-3.4 4.3-5 7.5-5s6.1 1.6 7.5 5"/></svg>
+    我的
+  </a>
+  {% else %}
+  <a href="/login" class="{% if ep in ['/login', '/register', '/verify'] %}on{% endif %}">
+    <svg viewBox="0 0 24 24"><circle cx="12" cy="8" r="3.6"/><path d="M4.5 20c1.4-3.4 4.3-5 7.5-5s6.1 1.6 7.5 5"/></svg>
+    登录
+  </a>
+  {% endif %}
+</nav>
+{% endif %}
+
+<script>
+/* 表单提交时按钮进入“发送中…”状态 */
+(function(){
+  document.querySelectorAll('form.js-slow').forEach(function(f){
+    f.addEventListener('submit', function(){
+      var btn = f.querySelector('button[type=submit]');
+      if (btn && !btn.disabled){
+        btn.disabled = true;
+        btn.textContent = '发送中…';
+      }
+    });
+  });
+})();
+(function(){
+  var ICON = {
+    auto:  '<svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="8.5"/><path d="M12 3.5a8.5 8.5 0 0 0 0 17Z" fill="currentColor" stroke="none"/></svg>',
+    light: '<svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="4.2"/><path d="M12 2.8v2.4M12 18.8v2.4M2.8 12h2.4M18.8 12h2.4M5.5 5.5l1.7 1.7M16.8 16.8l1.7 1.7M18.5 5.5l-1.7 1.7M7.2 16.8l-1.7 1.7"/></svg>',
+    dark:  '<svg viewBox="0 0 24 24"><path d="M20 14.5A8.2 8.2 0 1 1 9.5 4a6.4 6.4 0 0 0 10.5 10.5Z"/></svg>'
+  };
+  var LABEL = { auto: '主题：跟随系统', light: '主题：浅色', dark: '主题：深色' };
+  var ORDER = ['auto', 'light', 'dark'];
+  var btn = document.getElementById('themeBtn');
+  function cur(){
+    var t = 'auto';
+    try{ t = localStorage.getItem('gp-theme') || 'auto'; }catch(e){}
+    return ORDER.indexOf(t) < 0 ? 'auto' : t;
+  }
+  function paint(){
+    var t = cur();
+    btn.innerHTML = ICON[t];
+    btn.title = LABEL[t];
+    btn.setAttribute('aria-label', LABEL[t]);
+    if (t === 'auto') document.documentElement.removeAttribute('data-theme');
+    else document.documentElement.setAttribute('data-theme', t);
+  }
+  btn.addEventListener('click', function(){
+    var next = ORDER[(ORDER.indexOf(cur()) + 1) % ORDER.length];
+    try{ localStorage.setItem('gp-theme', next); }catch(e){}
+    paint();
+  });
+  paint();
+})();
+</script>
+{% if user %}
+<script>
+/* 登录用户：游戏进度（localStorage）自动云同步 */
+window.__LOGGED_UID = {{ user.id }};
+(function(){
+  var EXCLUDE = { 'gp-theme': 1 };
+  var last = null, busy = false;
+  function snapshot(){
+    var o = {};
+    try{
+      for (var i = 0; i < localStorage.length; i++){
+        var k = localStorage.key(i);
+        if (!k || EXCLUDE[k]) continue;
+        o[k] = localStorage.getItem(k);
+      }
+    }catch(e){}
+    return o;
+  }
+  function setStatus(t){
+    var el = document.getElementById('saveStatus');
+    if (el) el.textContent = t;
+  }
+  window.gpSaveStatus = setStatus;
+  function push(force){
+    var snap = snapshot(), s = JSON.stringify(snap);
+    if (!force && s === last) return;
+    if (busy) return;
+    busy = true; setStatus('☁ 同步中…');
+    fetch('/api/save', {method:'POST', headers:{'Content-Type':'application/json'}, body: JSON.stringify({data: snap})})
+      .then(function(r){ return r.json(); })
+      .then(function(d){
+        busy = false;
+        if (d && d.ok){ last = s; setStatus('☁ 进度已同步'); }
+        else setStatus('进度同步失败');
+      })
+      .catch(function(){ busy = false; setStatus('离线，稍后重试'); });
+  }
+  window.gpSavePush = push;
+  // 拉取云端存档：只补本地没有的键
+  fetch('/api/save').then(function(r){ return r.json(); }).then(function(d){
+    if (!d || !d.ok || !d.data) return;
+    var restored = 0;
+    Object.keys(d.data).forEach(function(k){
+      if (EXCLUDE[k]) return;
+      var v = d.data[k];
+      if (typeof v !== 'string') return;
+      try{ if (localStorage.getItem(k) === null){ localStorage.setItem(k, v); restored++; } }catch(e){}
+    });
+    if (restored > 0 && (location.pathname.indexOf('/play/') === 0 || location.pathname.indexOf('/g/') === 0)){
+      location.reload();
+      return;
+    }
+    last = JSON.stringify(snapshot());
+    if (restored > 0) setStatus('☁ 已恢复云端进度');
+  }).catch(function(){});
+  setInterval(function(){ push(false); }, 15000);
+  window.addEventListener('pagehide', function(){ push(true); });
+  document.addEventListener('visibilitychange', function(){ if (document.visibilityState === 'hidden') push(true); });
+})();
+</script>
+{% endif %}
+{% block scripts %}{% endblock %}
+</body>
+</html>
