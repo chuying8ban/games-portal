@@ -9,7 +9,7 @@
     {% if user.is_admin %}<a href="/admin" class="badge2 pending" style="margin-top:5px;text-decoration:none;display:inline-block">管理员 · 进审核后台</a>{% endif %}
   </div>
   <a class="btn ghost sm" href="/me/password">修改密码</a>
-  <a class="btn ghost sm" href="/logout">退出</a>
+  <form method="post" action="/logout" style="display:inline"><button class="btn ghost sm" type="submit">退出</button></form>
 </div>
 
 <h2 class="sec">我投稿的游戏 <em>{{ mine|length }}</em></h2>

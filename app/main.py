@@ -2,6 +2,7 @@
 import os
 import re
 import json
+import shutil
 import time
 import sqlite3
 import hashlib
@@ -26,7 +27,12 @@ BASE = Path(__file__).resolve().parent
 DB_PATH = os.environ.get("GP_DB", "/var/lib/games-portal/app.db")
 GAMES_ROOT = Path(os.environ.get("GP_GAMES_ROOT", "/var/www/games"))
 MEDIA_ROOT = Path(os.environ.get("GP_MEDIA_ROOT", "/var/www/games-media"))
-SECRET = os.environ.get("GP_SECRET", "dev-secret-change-me")
+UPLOAD_TMP = Path(os.environ.get("GP_UPLOAD_TMP", "/var/lib/games-portal/pending"))  # 待审核投稿暂存，nginx 不直出
+PBKDF2_ROUNDS = 600_000
+PASSWORD_MAX = 128
+SECRET = os.environ.get("GP_SECRET", "")
+if len(SECRET) < 32:
+    raise RuntimeError("GP_SECRET 未设置或过短（需 ≥32 字符随机串）；拒绝用默认密钥启动")
 ADMIN_EMAILS = {e.strip().lower() for e in os.environ.get("GP_ADMIN_EMAILS", "").split(",") if e.strip()}
 SMTP_HOST = os.environ.get("GP_SMTP_HOST", "smtp.qq.com")
 SMTP_PORT = int(os.environ.get("GP_SMTP_PORT", "465"))
@@ -59,7 +65,7 @@ DM_FROM_NAME = os.environ.get("GP_DM_FROM_NAME", "CC 游戏厅")
 
 EMAIL_RE = re.compile(r"^[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}$")
 
-app = FastAPI(title="CC 游戏厅")
+app = FastAPI(title="CC 游戏厅", docs_url=None, redoc_url=None, openapi_url=None)
 app.add_middleware(SessionMiddleware, secret_key=SECRET, https_only=True, same_site="lax", max_age=60 * 60 * 24 * 30)
 templates = Jinja2Templates(directory=str(BASE / "templates"))
 ALLOWED_ORIGIN = "https://games.ccbase.top"
@@ -70,11 +76,12 @@ async def csrf_origin_guard(request: Request, call_next):
     """跨站写操作防护：浏览器发起的 POST 必须来自本站 Origin/Referer"""
     if request.method in ("POST", "PUT", "PATCH", "DELETE"):
         origin = (request.headers.get("origin") or "").rstrip("/")
-        if origin and origin != ALLOWED_ORIGIN:
-            return JSONResponse({"ok": False, "error": "bad_origin"}, status_code=403)
-        if not origin:
+        if origin:
+            if origin != ALLOWED_ORIGIN:
+                return JSONResponse({"ok": False, "error": "bad_origin"}, status_code=403)
+        else:
             ref = request.headers.get("referer") or ""
-            if ref and not ref.startswith(ALLOWED_ORIGIN + "/"):
+            if not ref.startswith(ALLOWED_ORIGIN + "/"):
                 return JSONResponse({"ok": False, "error": "bad_referer"}, status_code=403)
     return await call_next(request)
 
@@ -188,6 +195,13 @@ def init_db():
     rcols = {r[1] for r in c.execute("PRAGMA table_info(pending_reset)")}
     if "tries" not in rcols:
         c.execute("ALTER TABLE pending_reset ADD COLUMN tries INTEGER DEFAULT 0")
+    if "tries" not in pcols:
+        c.execute("ALTER TABLE pending_reg ADD COLUMN tries INTEGER DEFAULT 0")
+    ucols = {r[1] for r in c.execute("PRAGMA table_info(users)")}
+    if "session_version" not in ucols:
+        c.execute("ALTER TABLE users ADD COLUMN session_version INTEGER DEFAULT 1")
+    c.execute("CREATE TABLE IF NOT EXISTS wish_votes(wish_id INTEGER NOT NULL, ip TEXT NOT NULL, created_at INTEGER NOT NULL, PRIMARY KEY(wish_id, ip))")
+    UPLOAD_TMP.mkdir(parents=True, exist_ok=True)
     # 初始 7 个官方游戏（合成大奶娃源码在 nailong/，部署到 /danaowa/）
     seed = [
         ("danaowa", "合成大奶娃", "休闲 · 合成", "两个相同的小奶娃碰到一起就会合成进化，越合越大——看看你能合出多大的奶娃。", "covers/danaowa.jpg"),
@@ -211,18 +225,40 @@ def init_db():
     c.close()
 
 
-def hash_pw(pw: str, salt: str = None) -> str:
-    salt = salt or secrets.token_hex(8)
-    dk = hashlib.pbkdf2_hmac("sha256", pw.encode(), salt.encode(), 120000)
-    return f"pbkdf2${salt}${dk.hex()}"
+def hash_pw(pw: str, salt: str = None, rounds: int = PBKDF2_ROUNDS) -> str:
+    salt = salt or secrets.token_hex(16)
+    dk = hashlib.pbkdf2_hmac("sha256", pw.encode(), salt.encode(), rounds)
+    return f"pbkdf2${rounds}${salt}${dk.hex()}"
+
+
+def _parse_hash(stored: str):
+    """兼容旧格式 pbkdf2$salt$hex（12 万轮）与新格式 pbkdf2$rounds$salt$hex"""
+    parts = (stored or "").split("$")
+    if len(parts) == 3 and parts[0] == "pbkdf2":
+        return 120000, parts[1], parts[2]
+    if len(parts) == 4 and parts[0] == "pbkdf2":
+        try:
+            return int(parts[1]), parts[2], parts[3]
+        except ValueError:
+            return None
+    return None
 
 
 def check_pw(pw: str, stored: str) -> bool:
-    try:
-        _, salt, hexdk = stored.split("$")
-    except ValueError:
+    p = _parse_hash(stored)
+    if not p or len(pw) > PASSWORD_MAX:
         return False
-    return secrets.compare_digest(hash_pw(pw, salt), stored)
+    rounds, salt, hexdk = p
+    dk = hashlib.pbkdf2_hmac("sha256", pw.encode(), salt.encode(), rounds)
+    return secrets.compare_digest(dk.hex(), hexdk)
+
+
+def pw_needs_upgrade(stored: str) -> bool:
+    p = _parse_hash(stored)
+    return (not p) or p[0] < PBKDF2_ROUNDS or len(p[1]) < 16
+
+
+_FAKE_HASH = hash_pw("timing-equalizer-not-a-real-password")  # 用户不存在时也算一遍，抹平时序差
 
 
 def mail_log(line: str):
@@ -302,9 +338,11 @@ _LOGIN_LOCK = threading.Lock()
 
 
 def _client_ip(request: Request) -> str:
-    xf = request.headers.get("x-forwarded-for") or ""
-    if xf:
-        return xf.split(",")[0].strip()
+    """nginx realip 模块已把 $remote_addr 还原为访客真实 IP，并通过 X-Real-IP 传给后端；
+    X-Forwarded-For 首段可被客户端伪造，不能用。"""
+    xr = (request.headers.get("x-real-ip") or "").strip()
+    if xr:
+        return xr[:64]
     return request.client.host if request.client else "?"
 
 
@@ -344,6 +382,42 @@ def login_ok(ip: str, email: str):
 
 ADMIN_SESSION_MAX = 60 * 60 * 24 * 30  # 管理员敏感操作：跟登录会话同寿命（30 天），不额外要求重新验证
 
+# ---- 简单内存限流（2 worker 各算各的，量级足够）----
+_RL = {}
+_RL_LOCK = threading.Lock()
+
+
+def rate_ok(key: str, limit: int, window: int) -> bool:
+    """窗口内最多 limit 次"""
+    now = time.time()
+    with _RL_LOCK:
+        rec = _RL.get(key)
+        if not rec or now - rec[0] > window:
+            _RL[key] = [now, 1]
+            if len(_RL) > 5000:            # 防字典无限增长
+                for k in [k for k, v in _RL.items() if now - v[0] > 3600][:2000]:
+                    _RL.pop(k, None)
+            return True
+        rec[1] += 1
+        return rec[1] <= limit
+
+
+_PLAY_SEEN = {}
+
+
+def play_counted(slug: str, ip: str) -> bool:
+    """同一 IP 同一游戏 10 分钟内只计一次游玩"""
+    now = time.time()
+    key = (slug, ip)
+    with _RL_LOCK:
+        last = _PLAY_SEEN.get(key) or 0
+        if now - last < 600:
+            return False
+        _PLAY_SEEN[key] = now
+        if len(_PLAY_SEEN) > 20000:
+            _PLAY_SEEN.clear()
+        return True
+
 
 def admin_log(request: Request, u, action: str, detail: str = ""):
     try:
@@ -380,7 +454,19 @@ def current_user(request: Request):
     c = db()
     u = c.execute("SELECT * FROM users WHERE id=?", (uid,)).fetchone()
     c.close()
-    return dict(u) if u else None
+    if not u:
+        return None
+    d = dict(u)
+    # 会话版本：改密/重置/退出后 +1，旧 cookie 立即失效（老 cookie 无 sv 视作 1，兼容上线前会话）
+    if int(request.session.get("sv", 1) or 1) != int(d.get("session_version") or 1):
+        return None
+    return d
+
+
+def bump_session_version(c, uid: int) -> int:
+    c.execute("UPDATE users SET session_version=COALESCE(session_version,1)+1 WHERE id=?", (uid,))
+    r = c.execute("SELECT session_version FROM users WHERE id=?", (uid,)).fetchone()
+    return int(r["session_version"]) if r else 1
 
 
 def game_stats(c, gid):
@@ -507,8 +593,9 @@ def play_page(request: Request, slug: str):
     if not g or g["status"] != "approved":
         c.close()
         return templates.TemplateResponse(request, "404.html", ctx(request), status_code=404)
-    c.execute("UPDATE games SET plays=plays+1 WHERE id=?", (g["id"],))
-    c.commit()
+    if play_counted(slug, _client_ip(request)):
+        c.execute("UPDATE games SET plays=plays+1 WHERE id=?", (g["id"],))
+        c.commit()
     g = dict(g)
     g["controls"] = CONTROLS.get(g["slug"], "")
     nxt = c.execute(
@@ -538,6 +625,9 @@ def register_submit(request: Request, email: str = Form(""), name: str = Form(""
         return RedirectResponse(reg_url, 303)
     if len(password) < 8:
         flash(request, "密码至少 8 位")
+        return RedirectResponse(reg_url, 303)
+    if len(password) > PASSWORD_MAX:
+        flash(request, "密码太长（最多 128 位）")
         return RedirectResponse(reg_url, 303)
     if not name:
         name = email.split("@")[0][:12]
@@ -611,8 +701,15 @@ def verify_submit(request: Request, email: str = Form(...), code: str = Form(...
         c.close()
         flash(request, "验证码已过期，请重新注册获取")
         return RedirectResponse(reg_url, 303)
-    if row["code"] != code:
-        c.close()
+    if not secrets.compare_digest(str(row["code"]), code):
+        tries = int(row["tries"] or 0) + 1
+        if tries >= 5:
+            c.execute("DELETE FROM pending_reg WHERE email=?", (email,))
+            c.commit(); c.close()
+            flash(request, "验证码错误次数太多，请重新注册获取")
+            return RedirectResponse(reg_url, 303)
+        c.execute("UPDATE pending_reg SET tries=? WHERE email=?", (tries, email))
+        c.commit(); c.close()
         flash(request, "验证码不对")
         return RedirectResponse(f"/verify?email={urllib.parse.quote(email)}{nxt_q}", 303)
     is_admin = 1 if email in ADMIN_EMAILS else 0
@@ -628,6 +725,7 @@ def verify_submit(request: Request, email: str = Form(...), code: str = Form(...
     c.commit()
     c.close()
     request.session["uid"] = uid
+    request.session["sv"] = 1
     flash(request, "注册成功，欢迎来到 CC 游戏厅")
     return RedirectResponse(nxt or "/", 303)
 
@@ -676,7 +774,7 @@ def reset_submit(request: Request, email: str = Form(...), code: str = Form(...)
         c.close()
         flash(request, "验证码已过期或不存在，请重新获取")
         return RedirectResponse("/forgot", 303)
-    if row["code"] != code:
+    if not secrets.compare_digest(str(row["code"]), code):
         tries = (row["tries"] or 0) + 1
         if tries >= 5:
             c.execute("DELETE FROM pending_reset WHERE email=?", (email,))
@@ -695,7 +793,11 @@ def reset_submit(request: Request, email: str = Form(...), code: str = Form(...)
         c.close()
         flash(request, "两次输入的新密码不一致")
         return RedirectResponse(f"/reset?email={urllib.parse.quote(email)}", 303)
-    c.execute("UPDATE users SET pw_hash=? WHERE email=?", (hash_pw(password), email))
+    if len(password) > PASSWORD_MAX:
+        c.close()
+        flash(request, "新密码太长（最多 128 位）")
+        return RedirectResponse(f"/reset?email={urllib.parse.quote(email)}", 303)
+    c.execute("UPDATE users SET pw_hash=?, session_version=COALESCE(session_version,1)+1 WHERE email=?", (hash_pw(password), email))
     c.execute("DELETE FROM pending_reset WHERE email=?", (email,))
     c.commit(); c.close()
     with _LOGIN_LOCK:
@@ -721,20 +823,37 @@ def login_submit(request: Request, email: str = Form(...), password: str = Form(
         return login_redirect(nxt)
     c = db()
     u = c.execute("SELECT * FROM users WHERE email=?", (email,)).fetchone()
-    c.close()
-    if not u or not check_pw(password, u["pw_hash"]):
+    if not u:
+        check_pw(password, _FAKE_HASH)       # 抹平“用户不存在”的时序差
+        c.close()
         login_failed(ip, email)
         flash(request, "邮箱或密码不对")
         return login_redirect(nxt)
+    if not check_pw(password, u["pw_hash"]):
+        c.close()
+        login_failed(ip, email)
+        flash(request, "邮箱或密码不对")
+        return login_redirect(nxt)
+    if pw_needs_upgrade(u["pw_hash"]):        # 老哈希顺手升级到 600k 轮
+        c.execute("UPDATE users SET pw_hash=? WHERE id=?", (hash_pw(password), u["id"]))
+        c.commit()
+    sv = int(u["session_version"] or 1)
+    c.close()
     login_ok(ip, email)
     request.session["uid"] = u["id"]
+    request.session["sv"] = sv
     if u["is_admin"]:
         request.session["admin_at"] = int(time.time())
     return RedirectResponse(nxt or "/", 303)
 
 
-@app.get("/logout")
+@app.post("/logout")
 def logout(request: Request):
+    uid = request.session.get("uid")
+    if uid:
+        c = db()
+        bump_session_version(c, int(uid))   # 退出后旧 cookie 立即失效（所有设备都要重新登录）
+        c.commit(); c.close()
     request.session.clear()
     return RedirectResponse("/", 303)
 
@@ -776,6 +895,9 @@ async def wish_post(request: Request, title: str = Form(...), note: str = Form("
     if not title:
         flash(request, "想玩什么游戏？写个名字吧")
         return RedirectResponse("/submit?tab=wish", 303)
+    if not rate_ok("wish:" + _client_ip(request), 3, 3600):
+        flash(request, "许愿太频繁了，一小时最多 3 条，请过会儿再来")
+        return RedirectResponse("/wishes", 303)
     u = current_user(request)
     nick = (nickname.strip()[:16] or (u["name"] if u else "游客"))
     c = db()
@@ -790,13 +912,17 @@ async def wish_post(request: Request, title: str = Form(...), note: str = Form("
 @app.post("/api/wish/{wid}/like")
 def wish_like(request: Request, wid: int):
     liked = request.session.get("liked_wishes") or []
-    if wid in liked:
-        return {"ok": True, "already": True}
+    ip = _client_ip(request)
     c = db()
-    row = c.execute("SELECT id FROM wishes WHERE id=? AND status='open'", (wid,)).fetchone()
+    row = c.execute("SELECT id, likes FROM wishes WHERE id=? AND status='open'", (wid,)).fetchone()
     if not row:
         c.close()
         return JSONResponse({"ok": False, "error": "not_found"}, status_code=404)
+    # 同一浏览器（session）+ 同一 IP 都只能记一票，换 cookie 也不能重复刷
+    if wid in liked or c.execute("SELECT 1 FROM wish_votes WHERE wish_id=? AND ip=?", (wid, ip)).fetchone():
+        c.close()
+        return {"ok": True, "already": True, "likes": row["likes"]}
+    c.execute("INSERT OR IGNORE INTO wish_votes(wish_id,ip,created_at) VALUES(?,?,?)", (wid, ip, int(time.time())))
     c.execute("UPDATE wishes SET likes=likes+1 WHERE id=?", (wid,))
     c.commit()
     likes = c.execute("SELECT likes FROM wishes WHERE id=?", (wid,)).fetchone()[0]
@@ -825,6 +951,32 @@ def wish_delete(request: Request, wid: int):
     return RedirectResponse("/wishes", 303)
 
 
+async def _read_limited(upload, limit: int):
+    """分块读取上传文件，超过 limit 立即返回 None（不一次性读进内存）"""
+    buf = bytearray()
+    while True:
+        chunk = await upload.read(1 << 20)
+        if not chunk:
+            break
+        buf += chunk
+        if len(buf) > limit:
+            return None
+    return bytes(buf)
+
+
+def sniff_image(data: bytes) -> str:
+    """按魔数判断图片类型，只接受常见位图（拒绝 SVG / HTML 伪装）"""
+    if data[:3] == b"\xff\xd8\xff":
+        return ".jpg"
+    if data[:8] == b"\x89PNG\r\n\x1a\n":
+        return ".png"
+    if data[:4] == b"RIFF" and data[8:12] == b"WEBP":
+        return ".webp"
+    if data[:6] in (b"GIF87a", b"GIF89a"):
+        return ".gif"
+    return ""
+
+
 def slugify(title: str) -> str:
     base = re.sub(r"[^a-z0-9]+", "-", title.lower()).strip("-")
     if not base:
@@ -844,27 +996,38 @@ async def submit_post(request: Request, title: str = Form(...), tagline: str = F
     if not title:
         flash(request, "标题不能为空")
         return RedirectResponse("/submit", 303)
-    data = await file.read()
-    if len(data) > MAX_UPLOAD:
+    if not rate_ok(f"submit:{u['id']}", 5, 3600):
+        flash(request, "投稿太频繁，请过一会再试")
+        return RedirectResponse("/submit", 303)
+    data = await _read_limited(file, MAX_UPLOAD)
+    if data is None:
         flash(request, "文件太大（最多 8MB）")
         return RedirectResponse("/submit", 303)
     if b"<html" not in data[:4000].lower() and b"<!doctype" not in data[:4000].lower() and b"<body" not in data[:4000].lower():
         flash(request, "只能上传 HTML 单文件游戏")
         return RedirectResponse("/submit", 303)
-    slug = f"u-{slugify(title)}-{secrets.token_hex(3)}"
-    gdir = GAMES_ROOT / slug
-    gdir.mkdir(parents=True, exist_ok=True)
-    (gdir / "index.html").write_bytes(data)
+    # 封面先校验再落盘（按魔数定类型），避免“游戏文件写了、封面被拒”留下孤儿
     cover_rel = ""
+    cdata = None
+    cover_ext = ""
     if cover and cover.filename:
-        cdata = await cover.read()
-        if len(cdata) > 3 * 1024 * 1024:
+        cdata = await _read_limited(cover, 3 * 1024 * 1024)
+        if cdata is None:
             flash(request, "封面太大（最多 3MB）")
             return RedirectResponse("/submit", 303)
-        ext = ".png" if (cover.content_type or "").endswith("png") else ".jpg"
+        cover_ext = sniff_image(cdata)
+        if not cover_ext:
+            flash(request, "封面只支持 JPG / PNG / WEBP / GIF 图片")
+            return RedirectResponse("/submit", 303)
+    slug = f"u-{slugify(title)}-{secrets.token_hex(6)}"
+    # 待审核投稿先放 nginx 不直出的暂存目录，审核通过才移进 /var/www/games
+    pdir = UPLOAD_TMP / slug
+    pdir.mkdir(parents=True, exist_ok=True)
+    (pdir / "index.html").write_bytes(data)
+    if cover_ext:
         (MEDIA_ROOT / "covers").mkdir(parents=True, exist_ok=True)
-        (MEDIA_ROOT / "covers" / (slug + ext)).write_bytes(cdata)
-        cover_rel = f"covers/{slug}{ext}"
+        (MEDIA_ROOT / "covers" / (slug + cover_ext)).write_bytes(cdata)
+        cover_rel = f"covers/{slug}{cover_ext}"
     c = db()
     c.execute(
         "INSERT INTO games(slug,title,tagline,description,author_id,author_name,cover,url,status,created_at) VALUES(?,?,?,?,?,?,?,?, 'pending', ?)",
@@ -908,6 +1071,9 @@ def me_password_submit(request: Request, old_password: str = Form(""), new_passw
     if len(new_password) < 8:
         flash(request, "新密码至少 8 位")
         return RedirectResponse("/me/password", 303)
+    if len(new_password) > PASSWORD_MAX:
+        flash(request, "新密码太长（最多 128 位）")
+        return RedirectResponse("/me/password", 303)
     if new_password != new_password2:
         flash(request, "两次输入的新密码不一致")
         return RedirectResponse("/me/password", 303)
@@ -916,7 +1082,9 @@ def me_password_submit(request: Request, old_password: str = Form(""), new_passw
         return RedirectResponse("/me/password", 303)
     c = db()
     c.execute("UPDATE users SET pw_hash=? WHERE id=?", (hash_pw(new_password), u["id"]))
+    newsv = bump_session_version(c, u["id"])
     c.commit(); c.close()
+    request.session["sv"] = newsv
     admin_log(request, u, "修改密码", f"user#{u['id']} 自助修改")
     flash(request, "密码已修改，下次请用新密码登录")
     return RedirectResponse("/me", 303)
@@ -1018,13 +1186,34 @@ def admin_action(request: Request, gid: int, action: str, reason: str = Form("")
     u, resp = require_admin(request)
     if resp: return resp
     c = db()
+    row = c.execute("SELECT slug, cover, author_id FROM games WHERE id=?", (gid,)).fetchone()
     if action == "approve":
+        if row and row["author_id"] is not None:
+            src = UPLOAD_TMP / row["slug"]
+            dst = GAMES_ROOT / row["slug"]
+            if src.exists() and not dst.exists():
+                dst.parent.mkdir(parents=True, exist_ok=True)
+                try:
+                    shutil.move(str(src), str(dst))
+                except Exception:
+                    pass
         c.execute("UPDATE games SET status='approved', reject_reason='' WHERE id=?", (gid,))
         flash(request, "已通过")
     elif action == "reject":
         c.execute("UPDATE games SET status='rejected', reject_reason=? WHERE id=?", (reason[:200] or "不符合要求", gid))
         flash(request, "已拒绝")
     elif action == "delete":
+        if row and row["author_id"] is not None:   # 投稿游戏：删文件 + 封面；官方游戏只删 DB 记录
+            for base in (GAMES_ROOT / row["slug"], UPLOAD_TMP / row["slug"]):
+                try:
+                    shutil.rmtree(base, ignore_errors=True)
+                except Exception:
+                    pass
+            if row["cover"]:
+                try:
+                    (MEDIA_ROOT / row["cover"]).unlink(missing_ok=True)
+                except Exception:
+                    pass
         c.execute("DELETE FROM games WHERE id=?", (gid,))
         flash(request, "已删除")
     c.commit()
@@ -1081,7 +1270,12 @@ async def api_rate(request: Request):
     u = current_user(request)
     if not u:
         return JSONResponse({"ok": False, "error": "login_required"}, status_code=401)
-    body = await request.json()
+    try:
+        body = await request.json()
+    except Exception:
+        return JSONResponse({"ok": False, "error": "bad_json"}, status_code=400)
+    if not isinstance(body, dict):
+        return JSONResponse({"ok": False, "error": "bad"}, status_code=400)
     try:
         gid = int(body.get("game_id"))
         score = int(body.get("score"))
@@ -1090,7 +1284,7 @@ async def api_rate(request: Request):
     if score < 1 or score > 5:
         return JSONResponse({"ok": False, "error": "bad"}, status_code=400)
     c = db()
-    g = c.execute("SELECT id FROM games WHERE id=?", (gid,)).fetchone()
+    g = c.execute("SELECT id FROM games WHERE id=? AND status='approved'", (gid,)).fetchone()
     if not g:
         c.close()
         return JSONResponse({"ok": False, "error": "no_game"}, status_code=404)
@@ -1107,7 +1301,14 @@ async def api_comment(request: Request):
     u = current_user(request)
     if not u:
         return JSONResponse({"ok": False, "error": "login_required"}, status_code=401)
-    body = await request.json()
+    if not rate_ok(f"comment:{u['id']}", 5, 60) or not rate_ok("comment_ip:" + _client_ip(request), 15, 60):
+        return JSONResponse({"ok": False, "error": "too_fast", "msg": "评论太快了，歇一会再发"}, status_code=429)
+    try:
+        body = await request.json()
+    except Exception:
+        return JSONResponse({"ok": False, "error": "bad_json"}, status_code=400)
+    if not isinstance(body, dict):
+        return JSONResponse({"ok": False, "error": "bad"}, status_code=400)
     try:
         gid = int(body.get("game_id"))
     except Exception:
@@ -1116,7 +1317,7 @@ async def api_comment(request: Request):
     if not content:
         return JSONResponse({"ok": False, "error": "empty"}, status_code=400)
     c = db()
-    g = c.execute("SELECT id FROM games WHERE id=?", (gid,)).fetchone()
+    g = c.execute("SELECT id FROM games WHERE id=? AND status='approved'", (gid,)).fetchone()
     if not g:
         c.close()
         return JSONResponse({"ok": False, "error": "no_game"}, status_code=404)

@@ -36,7 +36,7 @@
       {% if user %}
         {% if user.is_admin %}<a href="/admin" class="desk-only {% if ep == '/admin' %}active{% endif %}">审核</a>{% endif %}
         <a href="/me" class="desk-only {% if ep == '/me' %}active{% endif %}">{{ user.name }}</a>
-        <a href="/logout" class="desk-only" style="color:var(--muted)">退出</a>
+        <form method="post" action="/logout" class="desk-only" style="display:inline"><button type="submit" style="background:none;border:none;padding:0;font:inherit;color:var(--muted);cursor:pointer">退出</button></form>
       {% elif not authpage %}
         <a href="/login" class="desk-only">登录</a>
         <a href="/register" class="desk-only">注册</a>

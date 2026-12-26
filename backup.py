@@ -4,12 +4,14 @@ import os, sqlite3, glob, time
 
 DB = "/var/lib/games-portal/app.db"
 OUT = "/var/backups/games-portal"
-os.makedirs(OUT, exist_ok=True)
+os.makedirs(OUT, mode=0o700, exist_ok=True)
+os.chmod(OUT, 0o700)
 dst = os.path.join(OUT, "app-%s.db" % time.strftime("%Y%m%d-%H%M%S"))
 src = sqlite3.connect(DB)
 bak = sqlite3.connect(dst)
 src.backup(bak)
 bak.close(); src.close()
+os.chmod(dst, 0o600)
 files = sorted(glob.glob(os.path.join(OUT, "app-*.db")))
 for f in files[:-14]:
     os.remove(f)

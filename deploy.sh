@@ -39,19 +39,41 @@ GP_SMTP_PORT=465
 GP_SMTP_USER=$MU
 GP_SMTP_PASS=$MP
 EOF
-  chmod 600 /opt/games-portal/.env
 fi
+# 专用低权限用户
+id -u games >/dev/null 2>&1 || useradd --system --no-create-home --shell /usr/sbin/nologin games
+chown root:games /opt/games-portal/.env && chmod 640 /opt/games-portal/.env
+mkdir -p /var/lib/games-portal/pending
+chown -R games:games /var/lib/games-portal /var/www/games /var/www/games-media
+chmod 750 /var/lib/games-portal
+chmod 600 /var/lib/games-portal/app.db* 2>/dev/null || true
+chmod 640 /var/lib/games-portal/mail.log 2>/dev/null || true
+chmod -R a+rX /opt/games-portal/app /opt/games-portal/.venv
 cat > /etc/systemd/system/games-portal.service <<'UNIT'
 [Unit]
 Description=CC 游戏厅 (FastAPI, games.ccbase.top)
 After=network.target
 
 [Service]
+User=games
+Group=games
 WorkingDirectory=/opt/games-portal
 EnvironmentFile=/opt/games-portal/.env
 ExecStart=/opt/games-portal/.venv/bin/python -m uvicorn app.main:app --host 127.0.0.1 --port 8047 --workers 2
 Restart=always
 RestartSec=2
+NoNewPrivileges=true
+PrivateTmp=true
+PrivateDevices=true
+ProtectSystem=strict
+ProtectHome=true
+ProtectKernelTunables=true
+ProtectControlGroups=true
+RestrictSUIDSGID=true
+RestrictAddressFamilies=AF_INET AF_INET6 AF_UNIX
+CapabilityBoundingSet=
+AmbientCapabilities=
+ReadWritePaths=/var/lib/games-portal /var/www/games /var/www/games-media
 
 [Install]
 WantedBy=multi-user.target
@@ -65,6 +87,8 @@ chmod -R a+rX /var/www/games /var/www/games-media
 REMOTE
 
 say "4/5 nginx"
+ssh "${SSH_OPTS[@]}" $HOST 'mkdir -p /etc/nginx/snippets'
+scp "${SSH_OPTS[@]}" "$ROOT/nginx-headers.inc" $HOST:/etc/nginx/snippets/games-headers.inc
 scp "${SSH_OPTS[@]}" "$ROOT/nginx-443.conf" $HOST:/etc/nginx/sites-available/games.ccbase.top
 ssh "${SSH_OPTS[@]}" $HOST 'nginx -t && systemctl reload nginx && echo nginx-ok'
 
