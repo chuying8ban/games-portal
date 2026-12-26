@@ -34,6 +34,21 @@ SMTP_USER = os.environ.get("GP_SMTP_USER", "")
 SMTP_PASS = os.environ.get("GP_SMTP_PASS", "")
 MAX_UPLOAD = 8 * 1024 * 1024
 RATING_MIN = 10  # 评分人数达到 10 人才展示平均分
+PLAYS_MIN = 100  # 游玩次数达到 100 才在卡片上展示（冷启动期不摆个位数）
+FEATURED_SLUG = "danaowa"  # 冷启动期同游玩量时优先排前的主推游戏
+
+# 官方游戏的操作方式（卡片/游玩页提示用；投稿游戏无映射时不显示）
+CONTROLS = {
+    "number-gun": "👆 拖动 / ⌨ A·D",
+    "jianzhen": "⌨ WASD / 👆 拖动",
+    "gun-runner": "👆 拖动 / ⌨ A·D",
+    "jimi": "⌨ WASD + 鼠标",
+    "xiaobing": "👆 滑动 / ⌨ A·D",
+    "godworld": "🖱 点击 / 👆 触屏",
+    "danaowa": "👆 触屏 / ⌨ 方向键",
+}
+# 竖屏游戏：游玩页收窄 iframe 居中，避免两边大片黑边
+PORTRAIT_SLUGS = {"number-gun", "gun-runner", "xiaobing", "danaowa"}
 
 # 发信：默认走阿里云邮件推送（DirectMail SingleSendMail，和云笺同一套）
 MAIL_PROVIDER = os.environ.get("GP_MAIL_PROVIDER", "aliyun").strip().lower()
@@ -173,8 +188,9 @@ def init_db():
     rcols = {r[1] for r in c.execute("PRAGMA table_info(pending_reset)")}
     if "tries" not in rcols:
         c.execute("ALTER TABLE pending_reset ADD COLUMN tries INTEGER DEFAULT 0")
-    # 初始 6 个官方游戏
+    # 初始 7 个官方游戏（合成大奶娃源码在 nailong/，部署到 /danaowa/）
     seed = [
+        ("danaowa", "合成大奶娃", "休闲 · 合成", "两个相同的小奶娃碰到一起就会合成进化，越合越大——看看你能合出多大的奶娃。", "covers/danaowa.jpg"),
         ("number-gun", "数字枪", "射击 · 闯关", "左右拖动，把红门射成蓝门；武器进化、关底 BOSS、三档难度（普通 / 困难 / 噩梦）。", "covers/number-gun.jpg"),
         ("jianzhen", "剑阵 · 无界", "修仙 · 割草", "只动路就行，飞剑 / 雷链 / 护盾 / 陨星全自动；择宗立道，踏入传送门闯无尽秘境。", "covers/jianzhen.jpg"),
         ("gun-runner", "枪神冲冲冲", "枪战 · 守关", "废土大桥，带队守关。击碎补给传送带上的油桶换枪，顶住暴走丧尸领主。", "covers/gun-runner.jpg"),
@@ -389,6 +405,11 @@ def list_games(status="approved", q="", author_id=None):
     for g in rows:
         g["avg_score"] = round(g["avg_score"], 1) if g["avg_score"] else 0
         g["rating_shown"] = (g["rating_count"] or 0) >= RATING_MIN
+        g["plays_shown"] = (g["plays"] or 0) >= PLAYS_MIN
+        g["controls"] = CONTROLS.get(g["slug"], "")
+    if author_id is None:
+        # 公开列表按热度排：游玩次数降序；同量时主推游戏靠前，其余按上架顺序
+        rows.sort(key=lambda g: (-(g["plays"] or 0), 0 if g["slug"] == FEATURED_SLUG else 1, g["id"]))
     return rows
 
 
@@ -403,16 +424,44 @@ def flash(request, msg):
     request.session["flash"] = msg
 
 
+def safe_next(next_url, default="/"):
+    """登录/注册回跳地址校验：只放行站内绝对路径，防开放重定向。
+    //evil.com、https://evil.com、反斜杠、空白/控制字符一律回退默认页。"""
+    if not next_url or not isinstance(next_url, str):
+        return default
+    u = next_url.strip()
+    if len(u) > 300 or not u.startswith("/") or u.startswith("//") or "\\" in u:
+        return default
+    if any(ord(ch) <= 32 or ord(ch) == 127 for ch in u):
+        return default
+    parts = urllib.parse.urlsplit(u)
+    if parts.scheme or parts.netloc or not parts.path.startswith("/") or parts.path.startswith("//"):
+        return default
+    return parts.path + (("?" + parts.query) if parts.query else "")
+
+
+def login_redirect(next_url=""):
+    n = safe_next(next_url, "")
+    return RedirectResponse("/login" + (("?next=" + urllib.parse.quote(n, safe="")) if n else ""), 303)
+
+
 # ---------------- pages ----------------
 init_db()
 
 
 @app.get("/", response_class=HTMLResponse)
 def home(request: Request, q: str = ""):
-    games = list_games("approved", q.strip())
+    q = q.strip()
+    games = list_games("approved")  # 全部游戏（已按热度排序），前端实时过滤与服务端 ?q= 共用同一批卡片
     official = [g for g in games if g["author_id"] is None]
     community = [g for g in games if g["author_id"] is not None]
-    rest = official + community
+    ql = q.lower()
+    for g in games:
+        hay = f"{g['title']} {g['tagline']} {g['description']} {g['author_name']}".lower()
+        g["search_text"] = hay
+        g["matched"] = (not ql) or all(t in hay for t in ql.split())
+    match_count = sum(1 for g in games if g["matched"])
+    hot = games[0] if games and not q else None
     c = db()
     st = c.execute("SELECT (SELECT COUNT(*) FROM comments WHERE deleted=0) AS comments, (SELECT COALESCE(SUM(plays),0) FROM games WHERE status='approved') AS plays").fetchone()
     wish_rows = c.execute("SELECT * FROM wishes WHERE status='open' ORDER BY likes DESC, id DESC LIMIT 3").fetchall()
@@ -420,7 +469,7 @@ def home(request: Request, q: str = ""):
     wish_count = c.execute("SELECT COUNT(*) FROM wishes WHERE status='open'").fetchone()[0]
     c.close()
     return templates.TemplateResponse(request, "index.html", ctx(request, official=official, community=community, q=q,
-        featured=[], rest=rest,
+        featured=[], rest=games, hot=hot, match_count=match_count, recommended=games[:4],
         total_plays=st["plays"], total_comments=st["comments"], wishes=wishes, wish_count=wish_count))
 
 
@@ -442,8 +491,13 @@ def game_page(request: Request, slug: str):
         r = c.execute("SELECT score FROM ratings WHERE game_id=? AND user_id=?", (g["id"], u["id"])).fetchone()
         my_rating = r["score"] if r else None
     c.close()
+    # 相关推荐：同标签（tagline 以 · 分段，任一段相同）优先，其余按热度（list_games 已按热度排）
+    my_tags = {t.strip() for t in (g["tagline"] or "").split("·") if t.strip()}
+    others = [x for x in list_games("approved") if x["slug"] != g["slug"]]
+    others.sort(key=lambda x: 0 if my_tags & {t.strip() for t in (x["tagline"] or "").split("·") if t.strip()} else 1)
     return templates.TemplateResponse(request, "game.html", ctx(request, g=g, avg=avg, cnt=cnt, comments=comments, my_rating=my_rating,
-        rating_shown=(cnt >= RATING_MIN), rating_min=RATING_MIN))
+        rating_shown=(cnt >= RATING_MIN), rating_min=RATING_MIN,
+        controls=CONTROLS.get(g["slug"], ""), related=others[:4]))
 
 
 @app.get("/play/{slug}", response_class=HTMLResponse)
@@ -456,39 +510,49 @@ def play_page(request: Request, slug: str):
     c.execute("UPDATE games SET plays=plays+1 WHERE id=?", (g["id"],))
     c.commit()
     g = dict(g)
+    g["controls"] = CONTROLS.get(g["slug"], "")
+    nxt = c.execute(
+        "SELECT slug, title, tagline, cover FROM games WHERE status='approved' AND id!=? "
+        "ORDER BY plays DESC, CASE WHEN slug=? THEN 0 ELSE 1 END, id ASC LIMIT 1",
+        (g["id"], FEATURED_SLUG)).fetchone()
     c.close()
-    return templates.TemplateResponse(request, "play.html", ctx(request, g=g))
+    return templates.TemplateResponse(request, "play.html", ctx(request, g=g,
+        next_game=dict(nxt) if nxt else None,
+        portrait=g["slug"] in PORTRAIT_SLUGS))
 
 
 @app.get("/register", response_class=HTMLResponse)
-def register_page(request: Request):
-    return templates.TemplateResponse(request, "register.html", ctx(request))
+def register_page(request: Request, next: str = ""):
+    return templates.TemplateResponse(request, "register.html", ctx(request, next_url=safe_next(next, "")))
 
 
 @app.post("/register")
-def register_submit(request: Request, email: str = Form(""), name: str = Form(""), password: str = Form("")):
+def register_submit(request: Request, email: str = Form(""), name: str = Form(""), password: str = Form(""), next: str = Form("")):
+    nxt = safe_next(next, "")
+    nxt_q = ("&next=" + urllib.parse.quote(nxt, safe="")) if nxt else ""
+    reg_url = "/register" + (("?next=" + urllib.parse.quote(nxt, safe="")) if nxt else "")
     email = email.strip().lower()
     name = name.strip()[:20]
     if not EMAIL_RE.match(email):
         flash(request, "邮箱格式不对")
-        return RedirectResponse("/register", 303)
+        return RedirectResponse(reg_url, 303)
     if len(password) < 8:
         flash(request, "密码至少 8 位")
-        return RedirectResponse("/register", 303)
+        return RedirectResponse(reg_url, 303)
     if not name:
         name = email.split("@")[0][:12]
     c = db()
     if c.execute("SELECT id FROM users WHERE email=?", (email,)).fetchone():
         c.close()
         flash(request, "这个邮箱已经注册过了，直接登录吧")
-        return RedirectResponse("/login", 303)
+        return login_redirect(nxt)
     old = c.execute("SELECT sent_at FROM pending_reg WHERE email=?", (email,)).fetchone()
     now = int(time.time())
     if old is not None and now - int(old["sent_at"] or 0) < 60:
         left = 60 - (now - int(old["sent_at"] or 0))
         c.close()
         flash(request, f"验证码 60 秒内只能发一次，请 {left} 秒后再试")
-        return RedirectResponse(f"/verify?email={email}", 303)
+        return RedirectResponse(f"/verify?email={urllib.parse.quote(email)}{nxt_q}", 303)
     code = f"{secrets.randbelow(1000000):06d}"
     c.execute("INSERT OR REPLACE INTO pending_reg(email,name,pw_hash,code,expires,sent_at) VALUES(?,?,?,?,?,?)",
               (email, name, hash_pw(password), code, now + 600, now))
@@ -496,40 +560,45 @@ def register_submit(request: Request, email: str = Form(""), name: str = Form(""
     c.close()
     send_code_bg(email, code)
     flash(request, f"验证码已发到 {email}，去邮箱收件箱看看（找不到翻下垃圾箱）")
-    return RedirectResponse(f"/verify?email={email}", 303)
+    return RedirectResponse(f"/verify?email={urllib.parse.quote(email)}{nxt_q}", 303)
 
 
 @app.get("/verify", response_class=HTMLResponse)
-def verify_page(request: Request, email: str = ""):
-    return templates.TemplateResponse(request, "verify.html", ctx(request, email=email))
+def verify_page(request: Request, email: str = "", next: str = ""):
+    return templates.TemplateResponse(request, "verify.html", ctx(request, email=email, next_url=safe_next(next, "")))
 
 
 @app.post("/verify/resend")
-def verify_resend(request: Request, email: str = Form(...)):
+def verify_resend(request: Request, email: str = Form(...), next: str = Form("")):
+    nxt = safe_next(next, "")
+    nxt_q = ("&next=" + urllib.parse.quote(nxt, safe="")) if nxt else ""
     email = email.strip().lower()
     c = db()
     row = c.execute("SELECT * FROM pending_reg WHERE email=?", (email,)).fetchone()
     if not row:
         c.close()
         flash(request, "这个邮箱没有待验证的注册，请重新填一遍注册表单")
-        return RedirectResponse("/register", 303)
+        return RedirectResponse("/register" + (("?next=" + urllib.parse.quote(nxt, safe="")) if nxt else ""), 303)
     now = int(time.time())
     if now - int(row["sent_at"] or 0) < 60:
         left = 60 - (now - int(row["sent_at"] or 0))
         c.close()
         flash(request, f"验证码 60 秒内只能发一次，请 {left} 秒后再试")
-        return RedirectResponse(f"/verify?email={email}", 303)
+        return RedirectResponse(f"/verify?email={urllib.parse.quote(email)}{nxt_q}", 303)
     code = f"{secrets.randbelow(1000000):06d}"
     c.execute("UPDATE pending_reg SET code=?, expires=?, sent_at=? WHERE email=?", (code, now + 600, now, email))
     c.commit()
     c.close()
     send_code_bg(email, code)
     flash(request, "新的验证码已发送")
-    return RedirectResponse(f"/verify?email={email}", 303)
+    return RedirectResponse(f"/verify?email={urllib.parse.quote(email)}{nxt_q}", 303)
 
 
 @app.post("/verify")
-def verify_submit(request: Request, email: str = Form(...), code: str = Form(...)):
+def verify_submit(request: Request, email: str = Form(...), code: str = Form(...), next: str = Form("")):
+    nxt = safe_next(next, "")
+    nxt_q = ("&next=" + urllib.parse.quote(nxt, safe="")) if nxt else ""
+    reg_url = "/register" + (("?next=" + urllib.parse.quote(nxt, safe="")) if nxt else "")
     email = email.strip().lower()
     code = code.strip()
     c = db()
@@ -537,15 +606,15 @@ def verify_submit(request: Request, email: str = Form(...), code: str = Form(...
     if not row:
         c.close()
         flash(request, "没有待验证的注册，请重新注册")
-        return RedirectResponse("/register", 303)
+        return RedirectResponse(reg_url, 303)
     if row["expires"] < int(time.time()):
         c.close()
         flash(request, "验证码已过期，请重新注册获取")
-        return RedirectResponse("/register", 303)
+        return RedirectResponse(reg_url, 303)
     if row["code"] != code:
         c.close()
         flash(request, "验证码不对")
-        return RedirectResponse(f"/verify?email={email}", 303)
+        return RedirectResponse(f"/verify?email={urllib.parse.quote(email)}{nxt_q}", 303)
     is_admin = 1 if email in ADMIN_EMAILS else 0
     try:
         cur = c.execute("INSERT INTO users(email,name,pw_hash,is_admin,created_at) VALUES(?,?,?,?,?)",
@@ -554,13 +623,13 @@ def verify_submit(request: Request, email: str = Form(...), code: str = Form(...
     except sqlite3.IntegrityError:
         c.close()
         flash(request, "这个邮箱已经注册过了")
-        return RedirectResponse("/login", 303)
+        return login_redirect(nxt)
     c.execute("DELETE FROM pending_reg WHERE email=?", (email,))
     c.commit()
     c.close()
     request.session["uid"] = uid
     flash(request, "注册成功，欢迎来到 CC 游戏厅")
-    return RedirectResponse("/", 303)
+    return RedirectResponse(nxt or "/", 303)
 
 
 @app.get("/forgot", response_class=HTMLResponse)
@@ -637,30 +706,31 @@ def reset_submit(request: Request, email: str = Form(...), code: str = Form(...)
 
 
 @app.get("/login", response_class=HTMLResponse)
-def login_page(request: Request):
-    return templates.TemplateResponse(request, "login.html", ctx(request))
+def login_page(request: Request, next: str = ""):
+    return templates.TemplateResponse(request, "login.html", ctx(request, next_url=safe_next(next, "")))
 
 
 @app.post("/login")
-def login_submit(request: Request, email: str = Form(...), password: str = Form(...)):
+def login_submit(request: Request, email: str = Form(...), password: str = Form(...), next: str = Form("")):
+    nxt = safe_next(next, "")
     email = email.strip().lower()
     ip = _client_ip(request)
     left = login_blocked(ip, email)
     if left:
         flash(request, f"尝试次数太多，请 {left // 60 + 1} 分钟后再试")
-        return RedirectResponse("/login", 303)
+        return login_redirect(nxt)
     c = db()
     u = c.execute("SELECT * FROM users WHERE email=?", (email,)).fetchone()
     c.close()
     if not u or not check_pw(password, u["pw_hash"]):
         login_failed(ip, email)
         flash(request, "邮箱或密码不对")
-        return RedirectResponse("/login", 303)
+        return login_redirect(nxt)
     login_ok(ip, email)
     request.session["uid"] = u["id"]
     if u["is_admin"]:
         request.session["admin_at"] = int(time.time())
-    return RedirectResponse("/", 303)
+    return RedirectResponse(nxt or "/", 303)
 
 
 @app.get("/logout")
@@ -767,7 +837,7 @@ async def submit_post(request: Request, title: str = Form(...), tagline: str = F
                       file: UploadFile = File(...), cover: UploadFile = File(None)):
     u = current_user(request)
     if not u:
-        return RedirectResponse("/login", 303)
+        return login_redirect("/submit")
     title = title.strip()[:40]
     tagline = tagline.strip()[:30]
     description = description.strip()[:500]
@@ -810,7 +880,7 @@ async def submit_post(request: Request, title: str = Form(...), tagline: str = F
 def me_page(request: Request):
     u = current_user(request)
     if not u:
-        return RedirectResponse("/login", 303)
+        return login_redirect("/me")
     mine = list_games("any", "", author_id=u["id"]) if False else []
     c = db()
     rows = c.execute("SELECT g.*, (SELECT AVG(score) FROM ratings r WHERE r.game_id=g.id) AS avg_score, (SELECT COUNT(*) FROM ratings r WHERE r.game_id=g.id) AS rating_count FROM games g WHERE g.author_id=? ORDER BY g.id DESC", (u["id"],)).fetchall()

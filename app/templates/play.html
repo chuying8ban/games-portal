@@ -3,7 +3,52 @@
 {% block content %}
 <div class="playbar">
   <a href="/g/{{ g.slug }}">← {{ g.title }}</a>
-  <span id="saveStatus" class="t"></span><span class="t">{{ g.tagline }}</span>
+  <span id="saveStatus" class="t"></span>
+  {% if g.controls %}<span class="t">{{ g.controls }}</span>{% endif %}
+  <button class="play-tool" type="button" id="fsBtn">⛶ 全屏</button>
 </div>
-<iframe class="game-frame" src="{{ g.url }}" allow="fullscreen; autoplay" allowfullscreen></iframe>
+<div class="frame-wrap{% if portrait %} portrait{% endif %}" id="frameWrap">
+  <div class="frame-loading" id="frameLoading">
+    {% if g.cover %}<img src="/media/{{ g.cover }}?v=3" alt="">{% endif %}
+    <div class="frame-loading-txt">《{{ g.title }}》加载中…</div>
+  </div>
+  <iframe class="game-frame" id="gameFrame" src="{{ g.url }}" allow="fullscreen; autoplay" allowfullscreen title="{{ g.title }}"></iframe>
+</div>
+{% if next_game %}
+<div class="next-game">
+  <span>玩完这款？试试下一款</span>
+  <a class="btn sm" href="/play/{{ next_game.slug }}">▶ {{ next_game.title }}</a>
+  <a class="detail-link" href="/g/{{ next_game.slug }}">详情</a>
+</div>
+{% endif %}
+{% endblock %}
+
+{% block scripts %}
+<script>
+(function(){
+  /* 最近玩过：记在本机 localStorage，首页展示（去重、最多 6 款） */
+  try{
+    var rec = {slug: {{ g.slug|tojson }}, title: {{ g.title|tojson }},
+               cover: {% if g.cover %}{{ ('/media/' ~ g.cover ~ '?v=3')|tojson }}{% else %}''{% endif %},
+               ts: Date.now()};
+    var list = JSON.parse(localStorage.getItem('gp-recent') || '[]');
+    if (!Array.isArray(list)) list = [];
+    list = list.filter(function(r){ return r && r.slug !== rec.slug; });
+    list.unshift(rec);
+    localStorage.setItem('gp-recent', JSON.stringify(list.slice(0, 6)));
+  }catch(e){}
+  var frame = document.getElementById('gameFrame');
+  var loading = document.getElementById('frameLoading');
+  function hide(){ if (loading) loading.style.display = 'none'; }
+  frame.addEventListener('load', hide);
+  setTimeout(hide, 12000); /* 兜底：加载事件没触发也不一直挡着 */
+  var fsBtn = document.getElementById('fsBtn');
+  fsBtn.addEventListener('click', function(){
+    var wrap = document.getElementById('frameWrap');
+    if (document.fullscreenElement) { document.exitFullscreen(); return; }
+    if (wrap.requestFullscreen) wrap.requestFullscreen();
+    else if (frame.requestFullscreen) frame.requestFullscreen();
+  });
+})();
+</script>
 {% endblock %}

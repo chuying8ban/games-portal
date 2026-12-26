@@ -4,13 +4,15 @@
 <div class="auth-wrap">
   <div class="panel narrow">
     <h1>登录</h1>
-    <p class="sub" style="margin-bottom:18px">{% if request.query_params.get('reauth') %}管理员敏感操作需要重新验证：请重新登录{% else %}用邮箱和密码{% endif %}</p>
+    <p class="sub" style="margin-bottom:18px">{% if request.query_params.get('reauth') %}管理员敏感操作需要重新验证：请重新登录{% elif next_url %}登录后会带你回到刚才的页面{% else %}用邮箱和密码{% endif %}</p>
+    <p class="hint" style="margin:-8px 0 16px">登录后可以投稿游戏、评分评论，游戏进度自动云同步。</p>
     <form method="post" action="/login" novalidate>
+      {% if next_url %}<input type="hidden" name="next" value="{{ next_url }}">{% endif %}
       <div class="field"><label>邮箱</label><input name="email" type="email" required autocomplete="email" inputmode="email" placeholder="you@example.com"></div>
       <div class="field"><label>密码</label><input name="password" type="password" required autocomplete="current-password" placeholder="密码"></div>
       <button class="btn btn-block" type="submit">登录</button>
     </form>
-    <p class="auth-alt">还没账号？<a href="/register">邮箱注册</a> · <a href="/forgot">忘记密码？</a></p>
+    <p class="auth-alt">还没账号？<a href="/register{% if next_url %}?next={{ next_url|urlencode }}{% endif %}">邮箱注册</a> · <a href="/forgot">忘记密码？</a></p>
   </div>
 </div>
 {% endblock %}

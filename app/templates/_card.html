@@ -1,0 +1,23 @@
+{% macro game_card(g, hidden=False) %}
+<article class="card"{% if g.search_text is defined %} data-search="{{ g.search_text }}"{% endif %}{% if hidden %} hidden{% endif %}>
+  <a class="cover-wrap" href="/g/{{ g.slug }}" aria-label="{{ g.title }} 详情">
+    <span class="badge">{{ g.tagline or '小游戏' }}</span>
+    {% if g.cover %}<img class="cover" src="/media/{{ g.cover }}?v=3" alt="{{ g.title }}" loading="lazy">{% else %}<div class="cover ph">{{ g.title[:1] }}</div>{% endif %}
+  </a>
+  <div class="card-body">
+    <h3><a href="/g/{{ g.slug }}">{{ g.title }}</a></h3>
+    {% if g.description %}<p class="card-desc">{{ g.description }}</p>{% endif %}
+    <div class="meta-row">
+      <span>{{ g.controls }}</span>
+      <span>
+        {% if g.rating_shown %}<span class="stars">★ {{ g.avg_score }}</span>{% endif %}
+        {{ g.author_name if g.author_id else '官方' }}{% if g.plays_shown %} · {{ g.plays }} 次{% endif %}
+      </span>
+    </div>
+    <div class="card-actions">
+      <a class="play-btn" href="/play/{{ g.slug }}">▶ 直接玩</a>
+      <a class="detail-link" href="/g/{{ g.slug }}">详情</a>
+    </div>
+  </div>
+</article>
+{% endmacro %}

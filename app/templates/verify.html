@@ -6,6 +6,7 @@
     <h1>验证邮箱</h1>
     <p class="sub" style="margin-bottom:18px">{% if email %}验证码已发到 <b>{{ email }}</b>，10 分钟内有效{% else %}填一下注册时用的邮箱和收到的 6 位验证码{% endif %}</p>
     <form method="post" action="/verify" novalidate>
+      {% if next_url %}<input type="hidden" name="next" value="{{ next_url }}">{% endif %}
       <div class="field">
         <label>邮箱</label>
         <input name="email" type="email" value="{{ email }}" required inputmode="email" placeholder="注册时填的邮箱">
@@ -19,10 +20,11 @@
     {% if email %}
     <form method="post" action="/verify/resend" class="js-slow" style="margin-top:10px">
       <input type="hidden" name="email" value="{{ email }}">
+      {% if next_url %}<input type="hidden" name="next" value="{{ next_url }}">{% endif %}
       <button class="btn ghost btn-block" type="submit">没收到？重新发送验证码</button>
     </form>
     {% endif %}
-    <p class="auth-alt">还没填过注册表单？<a href="/register">去注册</a> · 已有账号 <a href="/login">直接登录</a></p>
+    <p class="auth-alt">还没填过注册表单？<a href="/register{% if next_url %}?next={{ next_url|urlencode }}{% endif %}">去注册</a> · 已有账号 <a href="/login{% if next_url %}?next={{ next_url|urlencode }}{% endif %}">直接登录</a></p>
   </div>
 </div>
 {% endblock %}

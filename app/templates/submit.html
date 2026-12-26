@@ -1,14 +1,14 @@
 {% extends "base.html" %}
-{% block title %}投稿 / 许愿 · CC 游戏厅{% endblock %}
+{% block title %}{% if tab == 'wish' %}许愿{% else %}投稿{% endif %} · CC 游戏厅{% endblock %}
 {% block content %}
 <div class="panel narrow" style="max-width:560px;margin-top:6px">
   <div class="tabs">
-    <a href="/submit?tab=upload" class="{% if tab != 'wish' %}on{% endif %}">上传我的游戏</a>
-    <a href="/submit?tab=wish" class="{% if tab == 'wish' %}on{% endif %}">许愿想玩的游戏</a>
+    <a href="/submit?tab=upload" class="{% if tab != 'wish' %}on{% endif %}">投稿：上传游戏</a>
+    <a href="/submit?tab=wish" class="{% if tab == 'wish' %}on{% endif %}">许愿墙：详细许愿</a>
   </div>
 
   {% if tab == 'wish' %}
-  <h1 style="font-size:20px;margin-bottom:4px">想玩什么游戏？</h1>
+  <h1 style="font-size:20px;margin-bottom:4px">在许愿墙许个愿</h1>
   <p class="sub" style="margin-bottom:16px">不用登录也能许愿。写得越具体，越容易被做出来。</p>
   <form method="post" action="/wish">
     <div class="field"><label>游戏名 / 玩法（一句话）</label><input name="title" maxlength="60" required placeholder="比如：能联机的坦克大战"></div>
@@ -22,12 +22,20 @@
 
   {% else %}
   <h1 style="font-size:20px;margin-bottom:4px">投稿一个小游戏</h1>
-  <p class="sub" style="margin-bottom:16px">上传单个 HTML 文件（可内嵌 CSS/JS），管理员审核通过后上架</p>
+  <p class="sub" style="margin-bottom:16px">把你做的网页小游戏投到游戏厅</p>
+  <div class="submit-notes">
+    <b>投稿须知</b>
+    <ul>
+      <li>单个 HTML 文件（可内嵌 CSS/JS），大小 ≤ 8MB；</li>
+      <li>封面图可选，≤ 3MB，不传就用默认字母封面；</li>
+      <li>提交后进入待审核，管理员审核通过后上架首页；被拒绝会在「我的」页面看到原因。</li>
+    </ul>
+  </div>
   {% if need_login %}
   <div class="panel" style="margin-top:0;text-align:center">
-    <p class="hint" style="margin-bottom:12px">投稿需要登录（邮箱注册 30 秒搞定）</p>
-    <a class="btn" href="/login">去登录</a>
-    <a class="btn ghost" href="/register" style="margin-left:8px">注册</a>
+    <p class="hint" style="margin-bottom:12px">投稿需要先登录，登录完会回到这页；没账号可以邮箱注册（6 位验证码）</p>
+    <a class="btn" href="/login?next=/submit">去登录</a>
+    <a class="btn ghost" href="/register?next=/submit" style="margin-left:8px">注册</a>
   </div>
   {% else %}
   <form method="post" action="/submit" enctype="multipart/form-data">

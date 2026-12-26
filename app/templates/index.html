@@ -1,40 +1,54 @@
 {% extends "base.html" %}
+{% from "_card.html" import game_card %}
 {% block title %}CC 游戏厅 · 打开就玩的小游戏{% endblock %}
 {% block content %}
+{% if not q %}
+<section class="hero" id="heroSec">
+  <h1>打开就玩的小游戏</h1>
+  <p class="hero-sub">免费 · 免登录 · 无需安装，点开就能玩</p>
+  {% if hot %}
+  <div class="hero-actions">
+    <a class="btn big" href="/play/{{ hot.slug }}">▶ 玩最热门《{{ hot.title }}》</a>
+    <button class="btn big ghost" type="button" id="randomBtn">🎲 随机来一款</button>
+  </div>
+  {% endif %}
+</section>
+{% endif %}
+
 <form class="searchbar" method="get" action="/">
   <div class="search">
     <svg viewBox="0 0 24 24"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg>
-    <input name="q" value="{{ q }}" placeholder="搜索游戏 / 类型" enterkeyhint="search">
+    <input name="q" id="searchInput" value="{{ q }}" placeholder="搜索游戏 / 类型" enterkeyhint="search" autocomplete="off">
+    <button class="search-clear" type="button" id="clearSearch"{% if not q %} hidden{% endif %}>清除</button>
   </div>
 </form>
 
-<h2 class="sec">
-  {% if q %}搜索结果{% else %}全部游戏{% endif %} <em>{{ rest|length }} 款</em>
+<section id="recentSec" hidden>
+  <h2 class="sec">最近玩过</h2>
+  <div class="grid" id="recentGrid"></div>
+</section>
+
+<h2 class="sec" id="games">
+  <span id="gamesTitle">{% if q %}搜索结果{% else %}全部游戏{% endif %}</span> <em><span id="gamesCount">{{ match_count }}</span> 款</em>
 </h2>
 
-{% if rest %}
-<div class="grid">
-  {% for g in rest %}
-  <a class="card" href="/g/{{ g.slug }}">
-    <div class="cover-wrap">
-      <span class="badge">{{ g.tagline or '小游戏' }}</span>
-      {% if g.cover %}<img class="cover" src="/media/{{ g.cover }}?v=3" alt="{{ g.title }}" loading="lazy">{% else %}<div class="cover ph">{{ g.title[:1] }}</div>{% endif %}
-    </div>
-    <div class="card-body">
-      <h3>{{ g.title }}</h3>
-      <div class="meta-row">
-        <span class="stars{% if not g.rating_shown %} none{% endif %}">{% if g.rating_shown %}★ {{ g.avg_score }}{% else %}暂无评分{% endif %}</span>
-        <span>{{ g.author_name if g.author_id else '官方' }}{% if g.plays %} · {{ g.plays }} 次{% endif %}</span>
-      </div>
-    </div>
-  </a>
-  {% endfor %}
+<div class="grid" id="gamesGrid">
+  {% for g in rest %}{{ game_card(g, hidden=not g.matched) }}{% endfor %}
 </div>
-{% else %}
-<p class="empty">没搜到匹配的游戏，换个词试试。</p>
-{% endif %}
+
+<div class="search-empty" id="searchEmpty"{% if not q or match_count %} hidden{% endif %}>
+  <p class="empty">没搜到匹配的游戏，换个词试试，或去<a href="/wishes">许愿墙</a>许愿。</p>
+  <p style="text-align:center;margin:0 0 6px"><a class="btn sm ghost" href="/" id="clearSearch2">清除搜索</a></p>
+  {% if recommended %}
+  <h2 class="sec">为你推荐</h2>
+  <div class="grid">
+    {% for g in recommended %}{{ game_card(g) }}{% endfor %}
+  </div>
+  {% endif %}
+</div>
 
 {% if wishes and not q %}
+<div id="wishSec">
 <h2 class="sec">大家在许愿 <a href="/wishes">全部 {{ wish_count }} 条 →</a></h2>
 <div class="panel" style="padding-top:4px;padding-bottom:6px">
   {% for w in wishes %}
@@ -47,6 +61,7 @@
     <button class="like-btn{% if w.id in (request.session.get('liked_wishes') or []) %} liked{% endif %}" onclick="likeWish(this, {{ w.id }})"><b>{{ w.likes }}</b>想要</button>
   </div>
   {% endfor %}
+</div>
 </div>
 {% endif %}
 {% endblock %}
@@ -61,5 +76,108 @@ async function likeWish(btn, id) {
     btn.querySelector('b').textContent = d.likes !== undefined ? d.likes : (parseInt(btn.querySelector('b').textContent,10) + 1);
   }
 }
+(function(){
+  var btn = document.getElementById('randomBtn');
+  if (!btn) return;
+  var slugs = {{ rest|map(attribute='slug')|list|tojson }};
+  btn.addEventListener('click', function(){
+    if (!slugs.length) return;
+    location.href = '/play/' + slugs[Math.floor(Math.random() * slugs.length)];
+  });
+})();
+/* 最近玩过：纯前端 localStorage，无记录时整块不显示 */
+(function(){
+  var sec = document.getElementById('recentSec');
+  var grid = document.getElementById('recentGrid');
+  var list = [];
+  try{ list = JSON.parse(localStorage.getItem('gp-recent') || '[]'); }catch(e){}
+  if (!Array.isArray(list)) return;
+  list = list.filter(function(r){
+    return r && typeof r.slug === 'string' && /^[A-Za-z0-9_-]+$/.test(r.slug) && typeof r.title === 'string' && r.title;
+  }).slice(0, 6);
+  if (!list.length) return;
+  function ago(ts){
+    var s = Math.max(0, (Date.now() - (ts || 0)) / 1000);
+    if (s < 3600) return '刚刚玩过';
+    if (s < 86400) return Math.floor(s / 3600) + ' 小时前玩过';
+    if (s < 86400 * 30) return Math.floor(s / 86400) + ' 天前玩过';
+    return '之前玩过';
+  }
+  list.forEach(function(r){
+    var card = document.createElement('article'); card.className = 'card';
+    var cover = document.createElement('a');
+    cover.className = 'cover-wrap'; cover.href = '/g/' + r.slug;
+    cover.setAttribute('aria-label', r.title + ' 详情');
+    if (typeof r.cover === 'string' && r.cover.indexOf('/media/') === 0){
+      var img = document.createElement('img');
+      img.className = 'cover'; img.src = r.cover; img.alt = r.title; img.loading = 'lazy';
+      cover.appendChild(img);
+    } else {
+      var ph = document.createElement('div');
+      ph.className = 'cover ph'; ph.textContent = r.title.slice(0, 1);
+      cover.appendChild(ph);
+    }
+    var body = document.createElement('div'); body.className = 'card-body';
+    var h3 = document.createElement('h3');
+    var titleLink = document.createElement('a');
+    titleLink.href = '/g/' + r.slug; titleLink.textContent = r.title;
+    h3.appendChild(titleLink);
+    var meta = document.createElement('div'); meta.className = 'meta-row';
+    var when = document.createElement('span'); when.textContent = ago(r.ts);
+    meta.appendChild(when);
+    var actions = document.createElement('div'); actions.className = 'card-actions';
+    var play = document.createElement('a');
+    play.className = 'play-btn'; play.href = '/play/' + r.slug; play.textContent = '▶ 继续玩';
+    var detail = document.createElement('a');
+    detail.className = 'detail-link'; detail.href = '/g/' + r.slug; detail.textContent = '详情';
+    actions.appendChild(play); actions.appendChild(detail);
+    body.appendChild(h3); body.appendChild(meta); body.appendChild(actions);
+    card.appendChild(cover); card.appendChild(body);
+    grid.appendChild(card);
+  });
+  sec.hidden = false;
+})();
+/* 搜索实时过滤（渐进增强：无 JS 时仍走服务端 ?q=） */
+(function(){
+  var input = document.getElementById('searchInput');
+  var cards = Array.prototype.slice.call(document.querySelectorAll('#gamesGrid .card'));
+  var empty = document.getElementById('searchEmpty');
+  var count = document.getElementById('gamesCount');
+  var title = document.getElementById('gamesTitle');
+  var clearBtn = document.getElementById('clearSearch');
+  var hero = document.getElementById('heroSec');
+  var wishSec = document.getElementById('wishSec');
+  var recentSec = document.getElementById('recentSec');
+  function apply(){
+    var q = input.value.trim().toLowerCase();
+    var terms = q ? q.split(/\s+/) : [];
+    var shown = 0;
+    cards.forEach(function(card){
+      var hay = card.getAttribute('data-search') || '';
+      var ok = terms.every(function(t){ return hay.indexOf(t) >= 0; });
+      card.hidden = !ok;
+      if (ok) shown++;
+    });
+    count.textContent = shown;
+    title.textContent = q ? '搜索结果' : '全部游戏';
+    empty.hidden = shown !== 0;
+    clearBtn.hidden = !input.value;
+    if (hero) hero.style.display = q ? 'none' : '';
+    if (wishSec) wishSec.style.display = q ? 'none' : '';
+    if (recentSec && recentSec.querySelector('.card')) recentSec.hidden = !!q;
+  }
+  input.addEventListener('input', apply);
+  function clear(e){
+    if (e) e.preventDefault();
+    input.value = '';
+    apply();
+    try{ history.replaceState(null, '', location.pathname); }catch(err){}
+    input.focus();
+  }
+  clearBtn.addEventListener('click', clear);
+  var clear2 = document.getElementById('clearSearch2');
+  if (clear2) clear2.addEventListener('click', clear);
+  apply();
+})();
 </script>
 {% endblock %}

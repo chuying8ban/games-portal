@@ -6,11 +6,11 @@
 
 <div class="panel" style="margin-top:14px">
   <form method="post" action="/wish" style="display:flex;gap:8px;flex-wrap:wrap">
-    <input name="title" maxlength="60" required placeholder="想玩什么游戏？" style="flex:1;min-width:180px;height:46px;border-radius:12px;border:1px solid var(--line2);background:#0e1015;color:var(--text);padding:0 13px;font-size:16px;outline:none">
-    <input name="nickname" maxlength="16" placeholder="昵称（可不填）" style="width:130px;height:46px;border-radius:12px;border:1px solid var(--line2);background:#0e1015;color:var(--text);padding:0 13px;font-size:15px;outline:none">
+    <input name="title" maxlength="60" required placeholder="想玩什么游戏？" class="wish-input" style="flex:1;min-width:180px">
+    <input name="nickname" maxlength="16" placeholder="昵称（可不填）" class="wish-input" style="width:130px">
     <button class="btn" type="submit" style="height:46px">许愿</button>
   </form>
-  <p class="hint" style="margin-top:10px">想写更详细的玩法？去 <a href="/submit?tab=wish">许愿页</a> 慢慢填。</p>
+  <p class="hint" style="margin-top:10px">想写更详细的玩法？去 <a href="/submit?tab=wish">填一份详细许愿</a>，写得越具体越容易被做出来。</p>
 </div>
 
 <h2 class="sec">大家的愿望 <em>{{ wishes|length }} 条</em></h2>
@@ -23,7 +23,7 @@
       {% if w.note %}<div class="w-n">{{ w.note }}</div>{% endif %}
       <div class="w-m">{{ w.nickname }} · {{ w.created_at|dt }}
         {% if user and (user.is_admin or user.id == w.user_id) %}
-        <form method="post" action="/wish/{{ w.id }}/delete" style="display:inline" onsubmit="return confirm('删除这条许愿？')"><button type="submit" style="background:none;border:none;color:#8a91a3;font-size:12px;cursor:pointer;margin-left:6px">删除</button></form>
+        <form method="post" action="/wish/{{ w.id }}/delete" style="display:inline" onsubmit="return confirm('删除这条许愿？')"><button type="submit" style="background:none;border:none;color:var(--muted);font-size:12px;cursor:pointer;margin-left:6px">删除</button></form>
         {% endif %}
       </div>
     </div>
@@ -32,7 +32,7 @@
   {% endfor %}
 </div>
 {% else %}
-<p class="empty">还没有人许愿，来许第一个吧。</p>
+<p class="empty">还没有人许愿，来许第一个吧。<br>比如「能联机的坦克大战」「合成大西瓜的猫咪版」——写清想玩的玩法，更容易被做出来。</p>
 {% endif %}
 
 {% if done %}
